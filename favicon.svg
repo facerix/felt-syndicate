@@ -1,7 +1,82 @@
-<svg xmlns="http://www.w3.org/2000/svg" version="1.1" xmlns:xlink="http://www.w3.org/1999/xlink" width="800px" height="800px" viewBox="0 0 24 24"><metadata><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dc="http://purl.org/dc/elements/1.1/"><rdf:Description><dc:creator>RealFaviconGenerator</dc:creator><dc:source>https://realfavicongenerator.net</dc:source></rdf:Description></rdf:RDF></metadata><title>ic_fluent_app_generic_24_filled</title><desc>Created with Sketch.</desc><g id="🔍-Product-Icons" stroke="none" stroke-width="1" fill="none" fill-rule="evenodd">
-        <g id="ic_fluent_app_generic_24_filled" fill="#212121" fill-rule="nonzero">
-            <path d="M17.75,3 L17.9344206,3.00514477 C19.5836668,3.09733553 20.9038593,4.41749589 20.9960552,6.06557622 L21.0012,6.25 L21.0012,17.75 L20.99606,17.9344 C20.9038646,19.5824607 19.5837041,20.9026574 17.9356238,20.994855 L17.7512,21 L6.25,21 C4.51697,21 3.10075,19.6435 3.00514,17.9344 L3,17.75 L3,6.25 C3,4.51697 4.35645,3.10075 6.06558,3.00514 L6.25,3 L17.75,3 Z M19,8 L5.0012,8 L5,17.75 C5,18.3972 5.49187,18.9295 6.12219,18.9935 L6.25,19 L17.7512,19 L17.87901,18.9935 C18.4673087,18.9337667 18.935002,18.466092 18.9947465,17.8778033 L19.0012,17.75 L19,8 Z M10.25,9.5 C10.6296958,9.5 10.943491,9.78215388 10.9931534,10.1482294 L11,10.25 L11,17.25 C11,17.6296958 10.7178461,17.943491 10.3517706,17.9931534 L10.25,18 L6.75,18 C6.37030423,18 6.05650904,17.7178461 6.00684662,17.3517706 L6,17.25 L6,10.25 C6,9.87030423 6.28215388,9.55650904 6.64822944,9.50684662 L6.75,9.5 L10.25,9.5 Z M9.5,11 L7.5,11 L7.5,16.5 L9.5,16.5 L9.5,11 Z M16.25,12.5029959 C16.6642136,12.5029959 17,12.8387823 17,13.2529959 C17,13.6326916 16.7178461,13.9464868 16.3517706,13.9961492 L16.25,14.0029959 L12.7544121,14.0029959 C12.3401986,14.0029959 12.0044121,13.6672094 12.0044121,13.2529959 C12.0044121,12.8733001 12.286566,12.5595049 12.6526416,12.5098425 L12.7544121,12.5029959 L16.25,12.5029959 Z M17.25,9.5 C17.6642136,9.5 18,9.83578644 18,10.25 C18,10.6296958 17.7178461,10.943491 17.3517706,10.9931534 L17.25,11 L12.7544121,11 C12.3401986,11 12.0044121,10.6642136 12.0044121,10.25 C12.0044121,9.87030423 12.286566,9.55650904 12.6526416,9.50684662 L12.7544121,9.5 L17.25,9.5 Z" id="🎨-Color">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="feltBg" cx="50%" cy="32%" r="72%">
+      <stop offset="0%" stop-color="#143c34" />
+      <stop offset="55%" stop-color="#091b18" />
+      <stop offset="100%" stop-color="#050e0c" />
+    </radialGradient>
+    <linearGradient id="goldGrad" x1="20%" y1="10%" x2="80%" y2="90%">
+      <stop offset="0%" stop-color="#fef08a" />
+      <stop offset="45%" stop-color="#fbbf24" />
+      <stop offset="100%" stop-color="#b45309" />
+    </linearGradient>
+    <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fcd34d" stop-opacity="0.9" />
+      <stop offset="50%" stop-color="#d97706" stop-opacity="0.65" />
+      <stop offset="100%" stop-color="#fbbf24" stop-opacity="0.9" />
+    </linearGradient>
+    <linearGradient id="emeraldFacet" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#34d399" />
+      <stop offset="100%" stop-color="#065f46" />
+    </linearGradient>
+    <filter id="spadeShadow" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000000" flood-opacity="0.55" />
+    </filter>
+  </defs>
 
-</path>
-        </g>
-    </g></svg>
+  <!-- Rounded Emerald Felt Base -->
+  <rect x="8" y="8" width="496" height="496" rx="112" fill="url(#feltBg)" />
+  <rect x="14" y="14" width="484" height="484" rx="106" fill="none" stroke="url(#ringGrad)" stroke-width="6" />
+
+  <!-- Casino Chip Inlay Ring -->
+  <circle cx="256" cy="256" r="196" fill="none" stroke="#1e4d43" stroke-width="14" />
+  <circle
+    cx="256"
+    cy="256"
+    r="196"
+    fill="none"
+    stroke="url(#ringGrad)"
+    stroke-width="10"
+    stroke-dasharray="34 43"
+    stroke-linecap="round"
+    transform="rotate(-12 256 256)"
+  />
+  <circle cx="256" cy="256" r="168" fill="none" stroke="#183f37" stroke-width="3" />
+
+  <!-- Unified Gold Spade Emblem -->
+  <g filter="url(#spadeShadow)">
+    <path
+      d="M256 96
+         C256 96 140 206 140 278
+         C140 326 176 356 218 356
+         C232 356 242 352 249 345
+         C247 368 238 386 220 398
+         L216 398
+         C209 398 204 403 204 409
+         C204 415 209 420 216 420
+         L296 420
+         C303 420 308 415 308 409
+         C308 403 303 398 296 398
+         L292 398
+         C274 386 265 368 263 345
+         C270 352 280 356 294 356
+         C336 356 372 326 372 278
+         C372 206 256 96 256 96 Z"
+      fill="url(#goldGrad)"
+    />
+
+    <!-- Emerald Jewel Center Facet -->
+    <polygon
+      points="256,204 288,258 256,304 224,258"
+      fill="#071a16"
+      stroke="url(#emeraldFacet)"
+      stroke-width="5"
+      stroke-linejoin="round"
+    />
+    <polygon
+      points="256,222 274,256 256,286 238,256"
+      fill="url(#emeraldFacet)"
+      opacity="0.92"
+    />
+  </g>
+</svg>
