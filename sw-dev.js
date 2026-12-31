@@ -1,5 +1,5 @@
 // Service Worker for Felt Syndicate - Development Version
-const VERSION = '0.1.0-dev';
+const VERSION = '0.2.0-dev';
 importScripts(`/sw-resources.js?v=${VERSION}`);
 importScripts(`/sw-core.js?v=${VERSION}`);
 

@@ -1,6 +1,6 @@
 {
   "name": "felt-syndicate",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Neo-noir match-3 poker hand-builder roguelike PWA",
   "main": "index.html",
   "type": "module",

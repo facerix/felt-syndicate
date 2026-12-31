@@ -42,6 +42,59 @@ export function generateRunSeed(): number {
   return (Date.now() ^ 0x9e3779b9) >>> 0;
 }
 
+/**
+ * Formats an unsigned 32-bit seed as a short uppercase hex tag (e.g. `#7F3A9C2B`).
+ */
+export function formatSeed(seed: number): string {
+  return `#${(seed >>> 0).toString(16).toUpperCase().padStart(8, '0')}`;
+}
+
+/**
+ * Parses a user-entered seed string into an unsigned 32-bit seed.
+ * Accepts `#`-prefixed or bare 1–8 character hex strings directly (lossless
+ * round-trip with `formatSeed`), or hashes any arbitrary label via FNV-1a.
+ * Returns `null` for empty/whitespace-only input.
+ */
+export function parseSeed(input: string): number | null {
+  const trimmed = input.trim();
+  if (trimmed.length === 0) return null;
+
+  const withoutHash = trimmed.startsWith('#') ? trimmed.slice(1) : trimmed;
+  if (/^[0-9a-fA-F]{1,8}$/.test(withoutHash)) {
+    return Number.parseInt(withoutHash, 16) >>> 0;
+  }
+
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < trimmed.length; i++) {
+    hash ^= trimmed.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash >>> 0;
+}
+
+/**
+ * Formats a Date as local `YYYY-MM-DD` for deterministic Daily Table seeds.
+ */
+export function getDailyDateString(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Derives a deterministic u32 seed for a `YYYY-MM-DD` Daily Table.
+ */
+export function getDailySeed(dateStr: string = getDailyDateString()): number {
+  const key = `felt-syndicate-daily:${dateStr.trim()}`;
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) {
+    hash ^= key.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash >>> 0;
+}
+
 /** Smallest random-source protocol for consumers that only draw unit floats. */
 export interface RandomSource {
   next(): number;

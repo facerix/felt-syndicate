@@ -58,6 +58,17 @@ export interface GravityResult {
   readonly spawned: SpawnedTile[];
 }
 
+export interface BoardOptions {
+  readonly lockedCells?: readonly CellCoord[];
+  readonly faceDownBottomRows?: number;
+}
+
+export interface ShiftRowResult {
+  readonly row: number;
+  readonly moved: MovedTile[];
+  readonly wrapped: MovedTile | null;
+}
+
 interface LineItem {
   readonly r: number;
   readonly c: number;
@@ -71,6 +82,18 @@ interface RawMatchGroup {
 
 function cellKey(cell: CellCoord): string {
   return `${cell.r},${cell.c}`;
+}
+
+function buildLockedSet(lockedCells: readonly CellCoord[] = []): Set<string> {
+  const set = new Set<string>();
+  for (const cell of lockedCells) {
+    set.add(cellKey(cell));
+  }
+  return set;
+}
+
+export function isCellLocked(cell: CellCoord, lockedCells: readonly CellCoord[] = []): boolean {
+  return lockedCells.some(locked => locked.r === cell.r && locked.c === cell.c);
 }
 
 /**
@@ -295,14 +318,35 @@ export function hasValidMove(board: Board): boolean {
 
 /**
  * Generates a fresh 7×7 board with zero initial matches and at least one valid move.
+ * Supports Boss modifiers such as locked cells (left `null`) and face-down bottom rows.
  */
 export function createInitialBoard(
   rng: RandomSource = fallbackRng,
-  size: number = GRID_SIZE
+  size: number = GRID_SIZE,
+  options: BoardOptions = {}
 ): Board {
+  const lockedSet = buildLockedSet(options.lockedCells);
+  const faceDownRows = Math.max(0, Math.min(size, options.faceDownBottomRows ?? 0));
+
+  const applyFaceDown = (board: Board): Board => {
+    if (faceDownRows <= 0) return board;
+    const startRow = size - faceDownRows;
+    for (let r = startRow; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        const card = board[r][c];
+        if (card) {
+          board[r][c] = { ...card, faceDown: true };
+        }
+      }
+    }
+    return board;
+  };
+
   for (let attempt = 0; attempt < 40; attempt++) {
-    const board: Board = Array.from({ length: size }, () =>
-      Array.from({ length: size }, () => createRandomCard(rng))
+    const board: Board = Array.from({ length: size }, (_, r) =>
+      Array.from({ length: size }, (_, c) =>
+        lockedSet.has(`${r},${c}`) ? null : createRandomCard(rng)
+      )
     );
 
     for (let fix = 0; fix < 30; fix++) {
@@ -310,17 +354,23 @@ export function createInitialBoard(
       if (matches.length === 0) break;
       for (const grp of matches) {
         const pick = grp.cells[Math.floor(rng.next() * grp.cells.length)];
-        board[pick.r][pick.c] = createRandomCard(rng);
+        if (!lockedSet.has(cellKey(pick))) {
+          board[pick.r][pick.c] = createRandomCard(rng);
+        }
       }
     }
 
     if (findAllMatches(board).length === 0 && hasValidMove(board)) {
-      return board;
+      return applyFaceDown(board);
     }
   }
 
-  return Array.from({ length: size }, () =>
-    Array.from({ length: size }, () => createRandomCard(rng))
+  return applyFaceDown(
+    Array.from({ length: size }, (_, r) =>
+      Array.from({ length: size }, (_, c) =>
+        lockedSet.has(`${r},${c}`) ? null : createRandomCard(rng)
+      )
+    )
   );
 }
 
@@ -388,42 +438,54 @@ export function getCardsToFeed(
 }
 
 /**
- * Collapses existing cards downwards into null holes and spawns new cards at
- * the top of each column. Mutates `board` in place and returns movement &
- * spawn metadata for animation.
+ * Collapses existing cards downwards into null holes (flowing around any locked
+ * cells without ever filling them) and spawns new cards at the top of each column.
+ * Mutates `board` in place and returns movement & spawn metadata for animation.
  */
 export function applyGravityAndRefill(
   board: Board,
-  rng: RandomSource = fallbackRng
+  rng: RandomSource = fallbackRng,
+  lockedCells: readonly CellCoord[] = []
 ): GravityResult {
   const height = board.length;
   if (height === 0) return { moved: [], spawned: [] };
   const width = board[0].length;
+  const lockedSet = buildLockedSet(lockedCells);
 
   const moved: MovedTile[] = [];
   const spawned: SpawnedTile[] = [];
 
   for (let c = 0; c < width; c++) {
-    let writeRow = height - 1;
+    const playableRows: number[] = [];
+    for (let r = 0; r < height; r++) {
+      if (!lockedSet.has(`${r},${c}`)) {
+        playableRows.push(r);
+      }
+    }
 
-    for (let r = height - 1; r >= 0; r--) {
+    let writeIdx = playableRows.length - 1;
+
+    for (let readIdx = playableRows.length - 1; readIdx >= 0; readIdx--) {
+      const r = playableRows[readIdx];
       const card = board[r][c];
       if (card !== null) {
-        if (writeRow !== r) {
-          board[writeRow][c] = card;
+        const targetRow = playableRows[writeIdx];
+        if (targetRow !== r) {
+          board[targetRow][c] = card;
           board[r][c] = null;
           moved.push({
             card,
             from: { r, c },
-            to: { r: writeRow, c },
+            to: { r: targetRow, c },
           });
         }
-        writeRow--;
+        writeIdx--;
       }
     }
 
     let spawnOffset = 1;
-    for (let r = writeRow; r >= 0; r--) {
+    for (let idx = writeIdx; idx >= 0; idx--) {
+      const r = playableRows[idx];
       const newCard = createRandomCard(rng);
       board[r][c] = newCard;
       spawned.push({
@@ -436,4 +498,118 @@ export function applyGravityAndRefill(
   }
 
   return { moved, spawned };
+}
+
+/**
+ * Shifts all non-locked cards in `rowIndex` left by 1 column with wrap-around
+ * (The Croupier boss mechanic). Mutates `board` in place and returns movement
+ * metadata for animation.
+ */
+export function shiftRowLeft(
+  board: Board,
+  rowIndex: number,
+  lockedCells: readonly CellCoord[] = []
+): ShiftRowResult {
+  if (rowIndex < 0 || rowIndex >= board.length) {
+    return { row: rowIndex, moved: [], wrapped: null };
+  }
+  const row = board[rowIndex];
+  const lockedSet = buildLockedSet(lockedCells);
+
+  const playableCols: number[] = [];
+  for (let c = 0; c < row.length; c++) {
+    if (!lockedSet.has(`${rowIndex},${c}`)) {
+      playableCols.push(c);
+    }
+  }
+
+  const count = playableCols.length;
+  if (count < 2) {
+    return { row: rowIndex, moved: [], wrapped: null };
+  }
+
+  const snapshot = playableCols.map(c => row[c]);
+  const moved: MovedTile[] = [];
+  let wrapped: MovedTile | null = null;
+
+  for (let i = 0; i < count; i++) {
+    const fromCol = playableCols[i];
+    const toCol = playableCols[(i - 1 + count) % count];
+    const card = snapshot[i];
+    row[toCol] = card;
+    if (card !== null) {
+      const tileMove: MovedTile = {
+        card,
+        from: { r: rowIndex, c: fromCol },
+        to: { r: rowIndex, c: toCol },
+      };
+      moved.push(tileMove);
+      if (i === 0) {
+        wrapped = tileMove;
+      }
+    }
+  }
+
+  return { row: rowIndex, moved, wrapped };
+}
+
+/**
+ * Flips face-down cards that are orthogonally adjacent to any cleared cell
+ * (The Blind Dealer boss mechanic). Mutates `board` in place and returns the
+ * coordinates of all cards flipped face-up.
+ */
+export function flipAdjacentFaceDownCards(
+  board: Board,
+  clearedCells: readonly CellCoord[]
+): CellCoord[] {
+  const height = board.length;
+  if (height === 0) return [];
+  const width = board[0].length;
+
+  const clearedSet = new Set<string>(clearedCells.map(cellKey));
+  const flippedSet = new Set<string>();
+  const flipped: CellCoord[] = [];
+  const dirs: readonly [number, number][] = [
+    [-1, 0],
+    [1, 0],
+    [0, -1],
+    [0, 1],
+  ];
+
+  for (const cell of clearedCells) {
+    for (const [dr, dc] of dirs) {
+      const nr = cell.r + dr;
+      const nc = cell.c + dc;
+      if (nr < 0 || nr >= height || nc < 0 || nc >= width) continue;
+      const key = `${nr},${nc}`;
+      if (clearedSet.has(key) || flippedSet.has(key)) continue;
+
+      const card = board[nr][nc];
+      if (card?.faceDown) {
+        const revealed: Card = {
+          id: card.id,
+          rank: card.rank,
+          suit: card.suit,
+        };
+        board[nr][nc] = revealed;
+        flippedSet.add(key);
+        flipped.push({ r: nr, c: nc });
+      }
+    }
+  }
+
+  return flipped;
+}
+
+/**
+ * Counts how many face-down cards currently remain on the board.
+ */
+export function countFaceDownCards(board: Board): number {
+  let count = 0;
+  for (const row of board) {
+    for (const card of row) {
+      if (card?.faceDown) count++;
+    }
+  }
+  return count;
 }
