@@ -7,8 +7,8 @@
 
 import { GRID_SIZE } from '/src/deck.js';
 import type { Card } from '/src/deck.js';
-import { areAdjacent } from '/src/matchEngine.js';
-import type { Board, CellCoord, GravityResult } from '/src/matchEngine.js';
+import { areAdjacent, isCellLocked } from '/src/matchEngine.js';
+import type { Board, CellCoord, GravityResult, ShiftRowResult } from '/src/matchEngine.js';
 import { h } from '/src/domUtils.js';
 
 export type BannerTone = 'gold' | 'cyan' | 'crimson';
@@ -179,6 +179,117 @@ const CSS = `
   --suit-glow: rgba(52, 211, 153, 0.35);
 }
 
+/* Boss Obstacle: Locked House Chip (The Pit Boss) */
+.locked-tile {
+  position: absolute;
+  width: calc(100% / ${GRID_SIZE});
+  height: calc(100% / ${GRID_SIZE});
+  padding: 3px;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.locked-chip {
+  width: 100%;
+  height: 100%;
+  border-radius: 10px;
+  background: radial-gradient(circle at 35% 30%, #2b2416 0%, #14120d 72%, #0a0907 100%);
+  border: 2px solid rgba(251, 191, 36, 0.65);
+  box-shadow:
+    inset 0 0 0 3px rgba(7, 19, 17, 0.9),
+    inset 0 0 0 4.5px rgba(251, 191, 36, 0.35),
+    0 4px 12px rgba(0, 0, 0, 0.65);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+}
+
+.locked-icon {
+  font-size: clamp(0.88rem, 3vw, 1.08rem);
+  line-height: 1;
+  filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.45));
+}
+
+.locked-label {
+  font-family: var(--font-display, 'Chakra Petch', sans-serif);
+  font-size: clamp(0.48rem, 1.6vw, 0.58rem);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #fcd34d;
+  line-height: 1;
+}
+
+/* Boss Modifier: Face-Down Mystery Card (The Blind Dealer) */
+.card-tile.face-down .card-inner {
+  background:
+    radial-gradient(circle at 50% 45%, var(--suit-glow, rgba(226, 232, 240, 0.25)) 0%, transparent 68%),
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.03) 0px,
+      rgba(255, 255, 255, 0.03) 3px,
+      transparent 3px,
+      transparent 7px
+    ),
+    linear-gradient(155deg, #10201f 0%, #081211 100%);
+  border-color: currentColor;
+  box-shadow:
+    0 3px 0 #050c0b,
+    inset 0 0 12px var(--suit-glow, rgba(226, 232, 240, 0.25));
+}
+
+.card-back-mark {
+  font-family: var(--font-display, 'Chakra Petch', sans-serif);
+  font-weight: 700;
+  font-size: clamp(1.1rem, 4vw, 1.4rem);
+  line-height: 1;
+  opacity: 0.92;
+  filter: drop-shadow(0 0 8px var(--suit-glow));
+}
+
+.card-back-pip {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  margin-top: 4px;
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+  opacity: 0.85;
+}
+
+.card-tile.flip-reveal .card-inner {
+  animation: flipReveal 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes flipReveal {
+  0% {
+    transform: scaleX(0.12) scaleY(1.06);
+    filter: brightness(1.4);
+  }
+  65% {
+    transform: scaleX(1.08) scaleY(1.04);
+  }
+  100% {
+    transform: scaleX(1) scaleY(1);
+    filter: brightness(1);
+  }
+}
+
+.card-tile.wrapped-shift {
+  animation: wrappedFade 0.28s ease-out;
+}
+
+@keyframes wrappedFade {
+  0% {
+    opacity: 0.2;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
 .floating-banner {
   position: absolute;
   left: 50%;
@@ -266,6 +377,7 @@ export class CardBoard extends HTMLElement {
   #wrapper: HTMLDivElement;
   #gridLayer: HTMLDivElement;
   #selectedCell: CellCoord | null = null;
+  #lockedCells: readonly CellCoord[] = [];
   #isBusy = false;
   #drag: PointerDragState | null = null;
 
@@ -292,10 +404,15 @@ export class CardBoard extends HTMLElement {
     this.#updateSelectionVisuals();
   }
 
-  renderBoard(board: Board, instant = false): void {
+  renderBoard(board: Board, instant = false, lockedCells: readonly CellCoord[] = []): void {
     this.#gridLayer.replaceChildren();
     this.#selectedCell = null;
     this.#drag = null;
+    this.#lockedCells = lockedCells;
+
+    for (const locked of lockedCells) {
+      this.#gridLayer.appendChild(this.#createLockedElement(locked.r, locked.c));
+    }
 
     for (let r = 0; r < board.length; r++) {
       for (let c = 0; c < board[r].length; c++) {
@@ -393,6 +510,50 @@ export class CardBoard extends HTMLElement {
     }
   }
 
+  animateRowShift(result: ShiftRowResult): void {
+    const wrappedId = result.wrapped?.card.id;
+    for (const item of result.moved) {
+      const el = this.#gridLayer.querySelector<HTMLDivElement>(
+        `.card-tile[data-id="${item.card.id}"]`
+      );
+      if (!el) continue;
+
+      el.dataset.r = String(item.to.r);
+      el.dataset.c = String(item.to.c);
+
+      if (item.card.id === wrappedId) {
+        // Snap wrapped tile to right edge with a fade so it doesn't cross over sliding tiles
+        el.classList.add('no-transition', 'wrapped-shift');
+        el.style.transform = `translate(${item.to.c * 100}%, ${item.to.r * 100}%)`;
+        el.getBoundingClientRect();
+        el.classList.remove('no-transition');
+        setTimeout(() => el.classList.remove('wrapped-shift'), 300);
+      } else {
+        el.style.transform = `translate(${item.to.c * 100}%, ${item.to.r * 100}%)`;
+      }
+    }
+  }
+
+  revealFaceDownCells(cells: readonly CellCoord[], board: Board): void {
+    for (const cell of cells) {
+      const card = board[cell.r]?.[cell.c];
+      const el = this.#getTileEl(cell.r, cell.c);
+      if (!card || !el) continue;
+
+      el.classList.remove('face-down');
+      el.classList.add('flip-reveal');
+      el.setAttribute('aria-label', `${card.rank.label} of ${card.suit.id}`);
+      const inner = el.querySelector<HTMLDivElement>('.card-inner');
+      if (inner) {
+        inner.replaceChildren(
+          h('span', { className: 'card-rank', textContent: card.rank.label }),
+          h('span', { className: 'card-suit', textContent: card.suit.symbol })
+        );
+      }
+      setTimeout(() => el.classList.remove('flip-reveal'), 380);
+    }
+  }
+
   showHint(pair: readonly [CellCoord, CellCoord]): void {
     this.#clearHints();
     for (const cell of pair) {
@@ -410,20 +571,49 @@ export class CardBoard extends HTMLElement {
     setTimeout(() => banner.remove(), 1380);
   }
 
-  #createTileElement(card: Card, r: number, c: number): HTMLDivElement {
+  #createLockedElement(r: number, c: number): HTMLDivElement {
     const el = h(
       'div',
       {
-        className: 'card-tile',
+        className: 'locked-tile',
         role: 'gridcell',
-        dataset: { id: card.id, r, c },
+        ariaLabel: 'Locked House Chip obstacle',
+        dataset: { r, c },
       },
       [
-        h('div', { className: `card-inner ${card.suit.css}` }, [
-          h('span', { className: 'card-rank', textContent: card.rank.label }),
-          h('span', { className: 'card-suit', textContent: card.suit.symbol }),
+        h('div', { className: 'locked-chip' }, [
+          h('span', { className: 'locked-icon', textContent: '🔒', ariaHidden: 'true' }),
+          h('span', { className: 'locked-label', textContent: 'HOUSE' }),
         ]),
       ]
+    );
+    el.style.transform = `translate(${c * 100}%, ${r * 100}%)`;
+    return el;
+  }
+
+  #createTileElement(card: Card, r: number, c: number): HTMLDivElement {
+    const isFaceDown = card.faceDown === true;
+    const innerChildren = isFaceDown
+      ? [
+          h('span', { className: 'card-back-mark', textContent: '?' }),
+          h('span', { className: 'card-back-pip', ariaHidden: 'true' }),
+        ]
+      : [
+          h('span', { className: 'card-rank', textContent: card.rank.label }),
+          h('span', { className: 'card-suit', textContent: card.suit.symbol }),
+        ];
+
+    const el = h(
+      'div',
+      {
+        className: isFaceDown ? 'card-tile face-down' : 'card-tile',
+        role: 'gridcell',
+        ariaLabel: isFaceDown
+          ? `Face-down ${card.suit.id} card`
+          : `${card.rank.label} of ${card.suit.id}`,
+        dataset: { id: card.id, r, c },
+      },
+      [h('div', { className: `card-inner ${card.suit.css}` }, innerChildren)]
     );
     el.style.transform = `translate(${c * 100}%, ${r * 100}%)`;
     return el;
@@ -489,7 +679,13 @@ export class CardBoard extends HTMLElement {
         const from: CellCoord = { r: this.#drag.r, c: this.#drag.c };
         this.#drag = null;
 
-        if (targetR >= 0 && targetR < GRID_SIZE && targetC >= 0 && targetC < GRID_SIZE) {
+        if (
+          targetR >= 0 &&
+          targetR < GRID_SIZE &&
+          targetC >= 0 &&
+          targetC < GRID_SIZE &&
+          !isCellLocked({ r: targetR, c: targetC }, this.#lockedCells)
+        ) {
           this.clearSelection();
           this.#emitSwap(from, { r: targetR, c: targetC });
         }

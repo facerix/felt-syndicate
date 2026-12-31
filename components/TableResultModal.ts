@@ -15,6 +15,7 @@ export interface TableResultDetails {
   readonly runTotal: number;
   readonly bestHandName: string;
   readonly isNewHighScore: boolean;
+  readonly bossDefeatedName?: string | null;
 }
 
 const CSS = `
@@ -243,9 +244,15 @@ export class TableResultModal extends HTMLElement {
     this.#dialog.classList.toggle('lost', !details.won);
 
     this.#iconEl.textContent = details.won ? '🏆' : '🃏';
-    this.#titleEl.textContent = details.won ? 'TABLE CLEARED!' : 'OUT OF SWAPS';
+    this.#titleEl.textContent = details.won
+      ? details.bossDefeatedName
+        ? 'BOSS DEFEATED!'
+        : 'TABLE CLEARED!'
+      : 'OUT OF SWAPS';
     this.#subtitleEl.textContent = details.won
-      ? `${details.tierName} • Target of ${details.target.toLocaleString()} beaten!`
+      ? details.bossDefeatedName
+        ? `${details.bossDefeatedName} beaten • ${details.tierName}`
+        : `${details.tierName} • Target of ${details.target.toLocaleString()} beaten!`
       : `${details.tierName} • Needed ${details.target.toLocaleString()} Chips to advance.`;
 
     this.#recordBadgeEl.hidden = !details.isNewHighScore;
@@ -253,9 +260,7 @@ export class TableResultModal extends HTMLElement {
     this.#swapBonusEl.textContent = `+${details.swapBonus.toLocaleString()}`;
     this.#runTotalEl.textContent = details.runTotal.toLocaleString();
     this.#bestHandEl.textContent = details.bestHandName;
-    this.#actionBtn.textContent = details.won
-      ? `ENTER TABLE ${details.tableNumber + 1} →`
-      : 'NEW RUN ↻';
+    this.#actionBtn.textContent = details.won ? 'CLAIM SYNDICATE FAVOR →' : 'NEW RUN ↻';
 
     if (!this.#dialog.open) {
       this.#dialog.showModal();

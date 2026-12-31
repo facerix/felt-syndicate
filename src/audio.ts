@@ -99,6 +99,21 @@ export class SoundEffects {
     this.playTone(280, 0.09, 'sawtooth', 0.07);
     this.playTone(210, 0.1, 'sawtooth', 0.06, 0.05);
   }
+
+  bossTrigger(): void {
+    this.playTone(165, 0.14, 'sawtooth', 0.09, 0);
+    this.playTone(130, 0.22, 'triangle', 0.11, 0.09);
+  }
+
+  cardFlip(): void {
+    this.playTone(620, 0.06, 'triangle', 0.08, 0);
+    this.playTone(840, 0.07, 'sine', 0.07, 0.04);
+  }
+
+  favorClaim(): void {
+    const notes = [440, 554, 659, 880];
+    notes.forEach((n, idx) => this.playTone(n, 0.16, 'triangle', 0.11, idx * 0.065));
+  }
 }
 
 export const sfx = new SoundEffects();

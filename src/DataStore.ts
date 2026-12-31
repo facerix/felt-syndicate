@@ -12,6 +12,7 @@ export interface SerializedCard {
   id: number;
   rank: RankLabel;
   suit: SuitId;
+  faceDown?: boolean;
 }
 
 export interface ActiveRunRecord {
@@ -29,6 +30,8 @@ export interface ActiveRunRecord {
   bestHandName: string;
   bestHandTier: number;
   favors: string[];
+  swapsTaken?: number;
+  pendingFavorChoices?: string[];
   rngSeed?: number;
   rngState?: number;
   updatedAt: number;

@@ -177,6 +177,24 @@
             <span id="hud-sleights" class="sleights-value mono-num">2</span>
           </div>
         </div>
+
+        <!-- Active Syndicate Boss Strip (visible on Boss Tables) -->
+        <div id="hud-boss-banner" class="boss-banner" hidden>
+          <div class="boss-banner-head">
+            <span class="boss-pill">BOSS</span>
+            <span id="hud-boss-name" class="boss-name"></span>
+            <span id="hud-boss-status" class="boss-status mono-num" hidden></span>
+          </div>
+          <div id="hud-boss-rule" class="boss-rule"></div>
+        </div>
+
+        <!-- Active Syndicate Favors Strip (visible once Favors are claimed) -->
+        <div
+          id="hud-favors-bar"
+          class="favors-bar"
+          aria-label="Active Syndicate Favors"
+          hidden
+        ></div>
       </section>
 
       <!-- 5-Card Poker Hand Tray -->
@@ -217,6 +235,7 @@
     <welcome-modal></welcome-modal>
     <payouts-modal></payouts-modal>
     <table-result-modal></table-result-modal>
+    <favor-picker-modal></favor-picker-modal>
     <confirmation-modal></confirmation-modal>
     <update-notification></update-notification>
 

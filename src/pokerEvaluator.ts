@@ -7,8 +7,15 @@
 
 import { HAND_PAYOUTS } from '/src/deck.js';
 import type { Card, HandKey } from '/src/deck.js';
+import { EMERALD_FELT_BONUS_MULT, MARKED_ACES_BONUS_CHIPS, countFavor } from '/src/syndicate.js';
+import type { BossId } from '/src/syndicate.js';
 
 export type EvaluatedHandKey = HandKey | 'EMPTY';
+
+export interface ScoreModifiers {
+  readonly favors?: readonly string[];
+  readonly bossId?: BossId | null;
+}
 
 export interface HandEvaluation {
   readonly key: EvaluatedHandKey;
@@ -20,6 +27,9 @@ export interface HandEvaluation {
   /** 0 = Royal Flush ... 9 = High Card, 99 = Empty Tray */
   readonly tier: number;
   readonly cardChips: number;
+  readonly favorChipsBonus: number;
+  readonly favorMultBonus: number;
+  readonly bossChipPenalty: number;
 }
 
 export interface HandScoreBreakdown {
@@ -30,9 +40,15 @@ export interface HandScoreBreakdown {
   readonly heatBonus: number;
   readonly totalMult: number;
   readonly totalScore: number;
+  readonly favorChipsBonus: number;
+  readonly favorMultBonus: number;
+  readonly bossChipPenalty: number;
 }
 
-export function evaluatePokerHand(cards: readonly Card[]): HandEvaluation {
+export function evaluatePokerHand(
+  cards: readonly Card[],
+  modifiers: ScoreModifiers = {}
+): HandEvaluation {
   if (cards.length === 0) {
     return {
       key: 'EMPTY',
@@ -43,12 +59,14 @@ export function evaluatePokerHand(cards: readonly Card[]): HandEvaluation {
       mult: 1,
       tier: 99,
       cardChips: 0,
+      favorChipsBonus: 0,
+      favorMultBonus: 0,
+      bossChipPenalty: 0,
     };
   }
 
   const ranks = cards.map(c => c.rank.value).sort((a, b) => a - b);
   const suits = cards.map(c => c.suit.id);
-  const cardChips = cards.reduce((sum, c) => sum + c.rank.chips, 0);
 
   const countsMap = new Map<number, number>();
   for (const r of ranks) {
@@ -73,6 +91,36 @@ export function evaluatePokerHand(cards: readonly Card[]): HandEvaluation {
 
   const payoutIdx = HAND_PAYOUTS.findIndex(p => p.key === matchedKey);
   const payout = HAND_PAYOUTS[payoutIdx];
+
+  const favors = modifiers.favors ?? [];
+  const isFlushFamily =
+    matchedKey === 'FLUSH' || matchedKey === 'STRAIGHT_FLUSH' || matchedKey === 'ROYAL_FLUSH';
+  const penalizeRedCards = modifiers.bossId === 'velvet_viper' && !isFlushFamily;
+  const markedAcesStacks = countFavor(favors, 'marked_aces');
+  const emeraldFeltStacks = countFavor(favors, 'emerald_felt');
+
+  let baseCardChips = 0;
+  let bossChipPenalty = 0;
+  let favorChipsBonus = 0;
+
+  for (const card of cards) {
+    const rawChips = card.rank.chips;
+    if (penalizeRedCards && (card.suit.id === 'hearts' || card.suit.id === 'diamonds')) {
+      const halved = Math.floor(rawChips / 2);
+      baseCardChips += halved;
+      bossChipPenalty += rawChips - halved;
+    } else {
+      baseCardChips += rawChips;
+    }
+
+    if (markedAcesStacks > 0 && card.rank.label === 'A') {
+      favorChipsBonus += markedAcesStacks * MARKED_ACES_BONUS_CHIPS;
+    }
+  }
+
+  const cardChips = baseCardChips + favorChipsBonus;
+  const favorMultBonus = isFlushFamily ? emeraldFeltStacks * EMERALD_FELT_BONUS_MULT : 0;
+  const effectiveMult = payout.mult + favorMultBonus;
 
   let displayName = payout.name;
   if (cards.length < 5 && matchedKey === 'HIGH_CARD') {
@@ -99,9 +147,12 @@ export function evaluatePokerHand(cards: readonly Card[]): HandEvaluation {
     displayName,
     desc: payout.desc,
     chips: payout.chips,
-    mult: payout.mult,
+    mult: effectiveMult,
     tier: payoutIdx,
     cardChips,
+    favorChipsBonus,
+    favorMultBonus,
+    bossChipPenalty,
   };
 }
 
@@ -122,5 +173,8 @@ export function calculateHandScore(evaluation: HandEvaluation, bankedHeat = 0): 
     heatBonus: bankedHeat,
     totalMult,
     totalScore,
+    favorChipsBonus: evaluation.favorChipsBonus,
+    favorMultBonus: evaluation.favorMultBonus,
+    bossChipPenalty: evaluation.bossChipPenalty,
   };
 }

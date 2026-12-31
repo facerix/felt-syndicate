@@ -6,6 +6,12 @@
 
 import { HAND_PAYOUTS } from '/src/deck.js';
 import type { HighScoreRecord } from '/src/DataStore.js';
+import {
+  EMERALD_FELT_BONUS_MULT,
+  countFavor,
+  getHeatPerExtraTile,
+  summarizeFavors,
+} from '/src/syndicate.js';
 import { h } from '/src/domUtils.js';
 
 const CSS = `
@@ -270,6 +276,44 @@ dialog::backdrop {
 .btn-house-rules:hover {
   background: rgba(251, 191, 36, 0.22);
 }
+
+.active-favors-box {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(251, 191, 36, 0.08);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.active-favors-box[hidden] {
+  display: none;
+}
+
+.favor-ledger-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.74rem;
+}
+
+.favor-ledger-name {
+  color: #f8fafc;
+  font-weight: 700;
+}
+
+.favor-ledger-effect {
+  color: #fcd34d;
+  font-family: var(--font-mono, 'JetBrains Mono', monospace);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.mult-boosted {
+  color: #34d399;
+}
 `;
 
 type ModalTab = 'payouts' | 'scores';
@@ -278,6 +322,9 @@ export class PayoutsModal extends HTMLElement {
   #root: ShadowRoot;
   #dialog: HTMLDialogElement;
   #payoutsPanel: HTMLDivElement;
+  #payoutList: HTMLDivElement;
+  #activeFavorsBox: HTMLDivElement;
+  #heatRuleStrong: HTMLElement;
   #scoresPanel: HTMLDivElement;
   #scoresList: HTMLDivElement;
   #tabPayouts: HTMLButtonElement;
@@ -311,19 +358,9 @@ export class PayoutsModal extends HTMLElement {
     this.#tabScores.setAttribute('role', 'tab');
     this.#tabScores.addEventListener('click', () => this.#setTab('scores'));
 
-    const payoutRows = HAND_PAYOUTS.map(p =>
-      h('div', { className: 'payout-row' }, [
-        h('div', {}, [
-          h('div', { className: 'payout-name', textContent: p.name }),
-          h('div', { className: 'payout-desc', textContent: p.desc }),
-        ]),
-        h('div', { className: 'payout-math' }, [
-          h('span', { className: 'chips-val', textContent: String(p.chips) }),
-          h('span', { className: 'times-op', textContent: '×' }),
-          h('span', { className: 'mult-val', textContent: `${p.mult}x` }),
-        ]),
-      ])
-    );
+    this.#activeFavorsBox = h('div', { className: 'active-favors-box', hidden: true });
+    this.#payoutList = h('div', { className: 'payout-list' });
+    this.#heatRuleStrong = h('strong', { textContent: '+2× Mult' });
 
     const rulesBox = h('div', { className: 'rules-box' }, [
       h('div', { className: 'rules-heading', textContent: 'Two Ways to Match 3+' }),
@@ -354,7 +391,7 @@ export class PayoutsModal extends HTMLElement {
       h('p', {}, [
         h('strong', { textContent: 'Heat (4+ Match Bonus): ' }),
         document.createTextNode('Each tile above 3 banks '),
-        h('strong', { textContent: '+2× Mult' }),
+        this.#heatRuleStrong,
         document.createTextNode(' for your next scored hand.'),
       ]),
       h('p', {}, [
@@ -378,9 +415,11 @@ export class PayoutsModal extends HTMLElement {
     ]);
 
     this.#payoutsPanel = h('div', { className: 'tab-panel' }, [
-      h('div', { className: 'payout-list' }, payoutRows),
+      this.#activeFavorsBox,
+      this.#payoutList,
       rulesBox,
     ]);
+    this.#renderPayouts([]);
 
     this.#scoresList = h('div', { className: 'scores-list' });
     this.#scoresPanel = h('div', { className: 'tab-panel', hidden: true }, [this.#scoresList]);
@@ -455,7 +494,61 @@ export class PayoutsModal extends HTMLElement {
     });
   }
 
-  open(highScores: readonly HighScoreRecord[], tab: ModalTab = 'payouts'): void {
+  #renderPayouts(activeFavors: readonly string[]): void {
+    const emeraldBonus = countFavor(activeFavors, 'emerald_felt') * EMERALD_FELT_BONUS_MULT;
+    const heatPerExtra = getHeatPerExtraTile(activeFavors);
+    this.#heatRuleStrong.textContent = `+${heatPerExtra}× Mult`;
+
+    this.#payoutList.replaceChildren();
+    for (const p of HAND_PAYOUTS) {
+      const isFlushFamily =
+        p.key === 'FLUSH' || p.key === 'STRAIGHT_FLUSH' || p.key === 'ROYAL_FLUSH';
+      const effectiveMult = isFlushFamily ? p.mult + emeraldBonus : p.mult;
+      const multCls = isFlushFamily && emeraldBonus > 0 ? 'mult-val mult-boosted' : 'mult-val';
+
+      this.#payoutList.append(
+        h('div', { className: 'payout-row' }, [
+          h('div', {}, [
+            h('div', { className: 'payout-name', textContent: p.name }),
+            h('div', { className: 'payout-desc', textContent: p.desc }),
+          ]),
+          h('div', { className: 'payout-math' }, [
+            h('span', { className: 'chips-val', textContent: String(p.chips) }),
+            h('span', { className: 'times-op', textContent: '×' }),
+            h('span', { className: multCls, textContent: `${effectiveMult}x` }),
+          ]),
+        ])
+      );
+    }
+
+    const stacks = summarizeFavors(activeFavors);
+    this.#activeFavorsBox.replaceChildren();
+    if (stacks.length === 0) {
+      this.#activeFavorsBox.hidden = true;
+    } else {
+      this.#activeFavorsBox.hidden = false;
+      this.#activeFavorsBox.append(
+        h('div', { className: 'rules-heading', textContent: 'Active Run Favors' }),
+        ...stacks.map(({ favor, count }) =>
+          h('div', { className: 'favor-ledger-row' }, [
+            h('span', {
+              className: 'favor-ledger-name',
+              textContent:
+                count > 1 ? `${favor.icon} ${favor.name} ×${count}` : `${favor.icon} ${favor.name}`,
+            }),
+            h('span', { className: 'favor-ledger-effect', textContent: favor.shortEffect }),
+          ])
+        )
+      );
+    }
+  }
+
+  open(
+    highScores: readonly HighScoreRecord[],
+    tab: ModalTab = 'payouts',
+    activeFavors: readonly string[] = []
+  ): void {
+    this.#renderPayouts(activeFavors);
     this.#renderScores(highScores);
     this.#setTab(tab);
     if (!this.#dialog.open) {

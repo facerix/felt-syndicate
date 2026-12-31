@@ -13,7 +13,6 @@ import {
   CASCADE_BONUS_CHIPS,
   GRID_SIZE,
   HAND_SIZE,
-  HEAT_MULT_PER_EXTRA_TILE,
   deserializeCard,
   getTableConfig,
   serializeCard,
@@ -21,14 +20,27 @@ import {
 import type { Card } from '/src/deck.js';
 import {
   applyGravityAndRefill,
+  countFaceDownCards,
   createInitialBoard,
   findAllMatches,
   findFirstValidMove,
+  flipAdjacentFaceDownCards,
   getCardsToFeed,
   hasValidMove,
+  isCellLocked,
+  shiftRowLeft,
 } from '/src/matchEngine.js';
 import type { Board, CellCoord, MatchGroup } from '/src/matchEngine.js';
 import { calculateHandScore, evaluatePokerHand } from '/src/pokerEvaluator.js';
+import {
+  draftFavors,
+  getBossForTable,
+  getEffectiveTableRules,
+  getFavorById,
+  isFavorId,
+  summarizeFavors,
+} from '/src/syndicate.js';
+import type { FavorDefinition, FavorId } from '/src/syndicate.js';
 import { Rng, generateRunSeed } from '/src/rng.js';
 
 import '/components/UpdateNotification.js';
@@ -37,6 +49,7 @@ import '/components/CardBoard.js';
 import '/components/HandTray.js';
 import '/components/PayoutsModal.js';
 import '/components/TableResultModal.js';
+import '/components/FavorPickerModal.js';
 import '/components/WelcomeModal.js';
 
 interface GameState {
@@ -53,6 +66,8 @@ interface GameState {
   bestHandName: string;
   bestHandTier: number;
   favors: string[];
+  swapsTaken: number;
+  pendingFavorChoices: FavorId[];
   rng: Rng;
 }
 
@@ -70,6 +85,8 @@ const state: GameState = {
   bestHandName: '—',
   bestHandTier: 99,
   favors: [],
+  swapsTaken: 0,
+  pendingFavorChoices: [],
   rng: new Rng(generateRunSeed()),
 };
 
@@ -82,6 +99,7 @@ const whenDefined = Promise.all([
   customElements.whenDefined('hand-tray'),
   customElements.whenDefined('payouts-modal'),
   customElements.whenDefined('table-result-modal'),
+  customElements.whenDefined('favor-picker-modal'),
   customElements.whenDefined('welcome-modal'),
 ]);
 
@@ -99,6 +117,7 @@ whenDefined.then(async () => {
   const handTray = document.querySelector('hand-tray');
   const payoutsModal = document.querySelector('payouts-modal');
   const tableResultModal = document.querySelector('table-result-modal');
+  const favorPickerModal = document.querySelector('favor-picker-modal');
   const confirmationModal = document.querySelector('confirmation-modal');
   const welcomeModal = document.querySelector('welcome-modal');
 
@@ -110,6 +129,11 @@ whenDefined.then(async () => {
   const hudSleights = document.getElementById('hud-sleights');
   const hudProgressBar = document.getElementById('hud-progress-bar');
   const hudRunTotal = document.getElementById('hud-run-total');
+  const hudBossBanner = document.getElementById('hud-boss-banner');
+  const hudBossName = document.getElementById('hud-boss-name');
+  const hudBossRule = document.getElementById('hud-boss-rule');
+  const hudBossStatus = document.getElementById('hud-boss-status');
+  const hudFavorsBar = document.getElementById('hud-favors-bar');
   const progressTrack = document.querySelector<HTMLElement>('.progress-track');
 
   const btnPayouts = document.getElementById('btn-payouts');
@@ -123,6 +147,10 @@ whenDefined.then(async () => {
     return;
   }
 
+  function getActiveRules() {
+    return getEffectiveTableRules(state.tableIndex, state.favors);
+  }
+
   function setBusy(busy: boolean): void {
     state.isBusy = busy;
     cardBoard?.setBusy(busy);
@@ -132,8 +160,73 @@ whenDefined.then(async () => {
   }
 
   function renderHandTray(): void {
-    const evalRes = evaluatePokerHand(state.handTray);
+    const rules = getActiveRules();
+    const evalRes = evaluatePokerHand(state.handTray, {
+      favors: state.favors,
+      bossId: rules.boss?.id ?? null,
+    });
     handTray?.update(state.handTray, evalRes, state.heat, state.sleights, state.isBusy);
+  }
+
+  function renderBossHUD(): void {
+    if (!hudBossBanner) return;
+    const { boss } = getActiveRules();
+    if (!boss) {
+      hudBossBanner.hidden = true;
+      return;
+    }
+
+    hudBossBanner.hidden = false;
+    if (hudBossName) hudBossName.textContent = `${boss.icon} ${boss.name}`;
+    if (hudBossRule) hudBossRule.textContent = boss.shortRule;
+
+    if (hudBossStatus) {
+      if (boss.shiftBottomRowEvery) {
+        const remaining = boss.shiftBottomRowEvery - (state.swapsTaken % boss.shiftBottomRowEvery);
+        hudBossStatus.hidden = false;
+        hudBossStatus.textContent =
+          remaining === 1 ? 'Shifts next swap!' : `Shifts in ${remaining}`;
+        hudBossStatus.classList.toggle('imminent', remaining === 1);
+      } else if (boss.faceDownBottomRows) {
+        const faceDownCount = countFaceDownCards(state.board);
+        hudBossStatus.hidden = faceDownCount === 0;
+        hudBossStatus.textContent = `${faceDownCount} face-down`;
+        hudBossStatus.classList.remove('imminent');
+      } else {
+        hudBossStatus.hidden = true;
+      }
+    }
+  }
+
+  function renderFavorsHUD(): void {
+    if (!hudFavorsBar) return;
+    const stacks = summarizeFavors(state.favors);
+    hudFavorsBar.replaceChildren();
+    if (stacks.length === 0) {
+      hudFavorsBar.hidden = true;
+      return;
+    }
+
+    hudFavorsBar.hidden = false;
+    for (const { favor, count } of stacks) {
+      const children: HTMLElement[] = [
+        h('span', { className: 'favor-badge-icon', textContent: favor.icon, ariaHidden: 'true' }),
+        h('span', { textContent: favor.name }),
+      ];
+      if (count > 1) {
+        children.push(h('span', { className: 'favor-badge-count', textContent: `×${count}` }));
+      }
+      hudFavorsBar.appendChild(
+        h(
+          'span',
+          {
+            className: 'favor-badge',
+            title: `${favor.name}: ${favor.description}`,
+          },
+          children
+        )
+      );
+    }
   }
 
   function updateHUD(): void {
@@ -152,7 +245,11 @@ whenDefined.then(async () => {
     }
     if (hudSleights) hudSleights.textContent = String(state.sleights);
     if (hudRunTotal) {
-      hudRunTotal.textContent = `Run: ${(state.totalRunScore + state.score).toLocaleString()} Chips`;
+      const displayRunTotal =
+        state.pendingFavorChoices.length > 0
+          ? state.totalRunScore
+          : state.totalRunScore + state.score;
+      hudRunTotal.textContent = `Run: ${displayRunTotal.toLocaleString()} Chips`;
     }
 
     const pct = Math.min(100, Math.round((state.score / state.target) * 100));
@@ -160,6 +257,8 @@ whenDefined.then(async () => {
     progressTrack?.setAttribute('aria-valuenow', String(pct));
 
     if (btnShuffle) btnShuffle.disabled = state.isBusy || state.moves <= 1;
+    renderBossHUD();
+    renderFavorsHUD();
     renderHandTray();
   }
 
@@ -177,9 +276,40 @@ whenDefined.then(async () => {
       bestHandName: state.bestHandName,
       bestHandTier: state.bestHandTier,
       favors: [...state.favors],
+      swapsTaken: state.swapsTaken,
+      pendingFavorChoices: [...state.pendingFavorChoices],
       rngSeed: state.rng.seed,
       rngState: state.rng.state,
     });
+  }
+
+  function openFavorPickerForPendingChoices(): void {
+    const nextTableIndex = state.tableIndex + 1;
+    const nextCfg = getTableConfig(nextTableIndex);
+    const nextBoss = getBossForTable(nextTableIndex);
+
+    let choices: FavorDefinition[] = state.pendingFavorChoices
+      .map(id => getFavorById(id))
+      .filter((f): f is FavorDefinition => f !== undefined);
+
+    if (choices.length === 0) {
+      choices = draftFavors(state.rng.fork('favors'), 3);
+      state.pendingFavorChoices = choices.map(f => f.id);
+      persistRun();
+    }
+
+    if (favorPickerModal) {
+      favorPickerModal.open({
+        choices,
+        ownedFavors: state.favors,
+        nextTableNumber: nextCfg.table,
+        nextTierName: nextCfg.tierName,
+        nextBoss,
+      });
+    } else {
+      state.pendingFavorChoices = [];
+      startTable(nextTableIndex, true);
+    }
   }
 
   function restoreRun(saved: ActiveRunRecord): boolean {
@@ -197,14 +327,18 @@ whenDefined.then(async () => {
       state.score = saved.score ?? 0;
       state.totalRunScore = saved.totalRunScore ?? 0;
       state.tableIndex = saved.tableIndex ?? 0;
-      const cfg = getTableConfig(state.tableIndex);
-      state.target = saved.target ?? cfg.target;
-      state.moves = saved.moves ?? cfg.moves;
-      state.sleights = saved.sleights ?? cfg.sleights;
+      state.favors = Array.isArray(saved.favors) ? [...saved.favors] : [];
+      state.swapsTaken = saved.swapsTaken ?? 0;
+      state.pendingFavorChoices = Array.isArray(saved.pendingFavorChoices)
+        ? saved.pendingFavorChoices.filter(isFavorId)
+        : [];
+      const rules = getActiveRules();
+      state.target = saved.target ?? rules.target;
+      state.moves = saved.moves ?? rules.moves;
+      state.sleights = saved.sleights ?? rules.sleights;
       state.heat = saved.heat ?? 0;
       state.bestHandName = saved.bestHandName || '—';
       state.bestHandTier = saved.bestHandTier ?? 99;
-      state.favors = Array.isArray(saved.favors) ? [...saved.favors] : [];
       state.rng = new Rng(
         typeof saved.rngSeed === 'number' && Number.isFinite(saved.rngSeed)
           ? saved.rngSeed
@@ -215,8 +349,12 @@ whenDefined.then(async () => {
       }
       state.isBusy = false;
 
-      cardBoard?.renderBoard(state.board, true);
+      cardBoard?.renderBoard(state.board, true, rules.lockedCells);
       updateHUD();
+
+      if (state.pendingFavorChoices.length > 0) {
+        openFavorPickerForPendingChoices();
+      }
       return true;
     } catch (error) {
       console.warn('[FeltSyndicate] Failed to restore saved run, starting fresh:', error);
@@ -225,9 +363,10 @@ whenDefined.then(async () => {
   }
 
   function startTable(tableIdx: number, carryRunScore = false): void {
-    const cfg = getTableConfig(tableIdx);
     state.tableIndex = tableIdx;
     state.score = 0;
+    state.swapsTaken = 0;
+    state.pendingFavorChoices = [];
     if (!carryRunScore) {
       state.totalRunScore = 0;
       state.bestHandName = '—';
@@ -235,17 +374,29 @@ whenDefined.then(async () => {
       state.favors = [];
       state.rng = new Rng(generateRunSeed());
     }
-    state.target = cfg.target;
-    state.moves = cfg.moves;
-    state.sleights = cfg.sleights;
+    const rules = getActiveRules();
+    state.target = rules.target;
+    state.moves = rules.moves;
+    state.sleights = rules.sleights;
     state.handTray = [];
     state.heat = 0;
-    state.board = createInitialBoard(state.rng);
+    state.board = createInitialBoard(state.rng, GRID_SIZE, {
+      lockedCells: rules.lockedCells,
+      faceDownBottomRows: rules.faceDownBottomRows,
+    });
 
     setBusy(false);
-    cardBoard?.renderBoard(state.board, true);
+    cardBoard?.renderBoard(state.board, true, rules.lockedCells);
     updateHUD();
     persistRun();
+
+    if (rules.boss) {
+      cardBoard?.showBanner(
+        `BOSS: ${rules.boss.name.toUpperCase()}`,
+        rules.boss.shortRule,
+        'crimson'
+      );
+    }
   }
 
   function animateCardToTray(originRect: DOMRect | null, card: Card, slotIndex: number): void {
@@ -279,7 +430,11 @@ whenDefined.then(async () => {
   }
 
   async function evaluateAndScoreFullHand(): Promise<void> {
-    const result = evaluatePokerHand(state.handTray);
+    const rules = getActiveRules();
+    const result = evaluatePokerHand(state.handTray, {
+      favors: state.favors,
+      bossId: rules.boss?.id ?? null,
+    });
     const breakdown = calculateHandScore(result, state.heat);
 
     state.score += breakdown.totalScore;
@@ -299,8 +454,22 @@ whenDefined.then(async () => {
       'gold'
     );
 
+    const stolenSleight =
+      rules.boss?.stealSleightOnHighCard === true &&
+      result.key === 'HIGH_CARD' &&
+      state.sleights > 0;
+    if (stolenSleight) {
+      state.sleights = Math.max(0, state.sleights - 1);
+    }
+
     updateHUD();
-    await sleep(1100);
+    await sleep(stolenSleight ? 680 : 1100);
+
+    if (stolenSleight) {
+      sfx.bossTrigger();
+      cardBoard?.showBanner("THE CHAIRMAN'S TAX!", '-1 Sleight (High Card)', 'crimson');
+      await sleep(620);
+    }
 
     state.handTray = [];
     renderHandTray();
@@ -310,6 +479,7 @@ whenDefined.then(async () => {
     initialMatches: MatchGroup[],
     priorityCells: readonly CellCoord[] = []
   ): Promise<void> {
+    const rules = getActiveRules();
     let currentMatches = initialMatches;
     let currentPriority = priorityCells;
     let cascadeStep = 1;
@@ -330,9 +500,9 @@ whenDefined.then(async () => {
       for (const group of currentMatches) {
         const isStraight = group.type === 'SUITED_RUN';
 
-        // 4+ match Heat bonus
+        // 4+ match Heat bonus (scales with House Cut Favor)
         if (group.cells.length >= 4) {
-          const extraHeat = (group.cells.length - 3) * HEAT_MULT_PER_EXTRA_TILE;
+          const extraHeat = (group.cells.length - 3) * rules.heatPerExtraTile;
           state.heat += extraHeat;
           cardBoard?.showBanner(
             isStraight
@@ -364,7 +534,12 @@ whenDefined.then(async () => {
         for (const item of cardsToFeed) {
           const slotIndex = state.handTray.length;
           const originRect = cardBoard?.getTileRect(item.cell) ?? null;
-          const clonedCard: Card = { ...item.card };
+          // Cards entering the Hand Tray are always face-up
+          const clonedCard: Card = {
+            id: item.card.id,
+            rank: item.card.rank,
+            suit: item.card.suit,
+          };
           state.handTray.push(clonedCard);
 
           animateCardToTray(originRect, clonedCard, slotIndex);
@@ -377,6 +552,13 @@ whenDefined.then(async () => {
         }
       }
 
+      // The Blind Dealer: flip any face-down cards orthogonally adjacent to cleared cells
+      const flippedCells = flipAdjacentFaceDownCards(state.board, toClear);
+      if (flippedCells.length > 0) {
+        sfx.cardFlip();
+        cardBoard?.revealFaceDownCells(flippedCells, state.board);
+      }
+
       await sleep(330);
 
       // Clear matched cells from data model and DOM
@@ -384,10 +566,11 @@ whenDefined.then(async () => {
         state.board[cell.r][cell.c] = null;
       }
       cardBoard?.clearCells(toClear);
+      renderBossHUD();
       renderHandTray();
 
-      // Gravity & refill
-      const gravityResult = applyGravityAndRefill(state.board, state.rng);
+      // Gravity & refill (respecting locked Boss cells)
+      const gravityResult = applyGravityAndRefill(state.board, state.rng, rules.lockedCells);
       cardBoard?.animateGravityAndRefill(gravityResult);
       await sleep(250);
 
@@ -397,8 +580,26 @@ whenDefined.then(async () => {
     }
   }
 
+  async function triggerCroupierShift(): Promise<void> {
+    const rules = getActiveRules();
+    const shiftResult = shiftRowLeft(state.board, GRID_SIZE - 1, rules.lockedCells);
+    if (shiftResult.moved.length === 0) return;
+
+    sfx.bossTrigger();
+    cardBoard?.showBanner('THE CROUPIER SHIFTS!', 'Bottom row slid left', 'crimson');
+    cardBoard?.animateRowShift(shiftResult);
+    updateHUD();
+    await sleep(360);
+
+    const shiftMatches = findAllMatches(state.board);
+    if (shiftMatches.length > 0) {
+      await resolveMatchesAndCascades(shiftMatches);
+    }
+  }
+
   function finishTable(won: boolean): void {
-    const cfg = getTableConfig(state.tableIndex);
+    const rules = getActiveRules();
+    const cfg = rules.config;
     const swapBonus = won ? state.moves * 100 : 0;
     const newRunTotal = state.totalRunScore + state.score + swapBonus;
 
@@ -407,7 +608,11 @@ whenDefined.then(async () => {
 
     if (won) {
       state.totalRunScore = newRunTotal;
+      const drafted = draftFavors(state.rng.fork('favors'), 3);
+      state.pendingFavorChoices = drafted.map(f => f.id);
+      persistRun();
     } else {
+      state.pendingFavorChoices = [];
       if (newRunTotal > 0) {
         DataStore.recordHighScore({
           score: newRunTotal,
@@ -430,6 +635,7 @@ whenDefined.then(async () => {
       runTotal: newRunTotal,
       bestHandName: state.bestHandName,
       isNewHighScore,
+      bossDefeatedName: won ? (rules.boss?.name ?? null) : null,
     });
   }
 
@@ -449,10 +655,15 @@ whenDefined.then(async () => {
     }
 
     if (!hasValidMove(state.board)) {
+      const rules = getActiveRules();
       cardBoard?.showBanner('NO MOVES LEFT!', 'Auto-Shuffling Deck...', 'cyan');
       await sleep(750);
-      state.board = createInitialBoard(state.rng);
-      cardBoard?.renderBoard(state.board, true);
+      state.board = createInitialBoard(state.rng, GRID_SIZE, {
+        lockedCells: rules.lockedCells,
+        faceDownBottomRows: rules.faceDownBottomRows,
+      });
+      cardBoard?.renderBoard(state.board, true, rules.lockedCells);
+      renderBossHUD();
     }
 
     persistRun();
@@ -460,6 +671,16 @@ whenDefined.then(async () => {
 
   async function attemptSwap(cellA: CellCoord, cellB: CellCoord): Promise<void> {
     if (state.isBusy || state.moves <= 0) return;
+    const rules = getActiveRules();
+    if (
+      isCellLocked(cellA, rules.lockedCells) ||
+      isCellLocked(cellB, rules.lockedCells) ||
+      !state.board[cellA.r]?.[cellA.c] ||
+      !state.board[cellB.r]?.[cellB.c]
+    ) {
+      return;
+    }
+
     sfx.init();
     setBusy(true);
 
@@ -485,9 +706,21 @@ whenDefined.then(async () => {
     }
 
     state.moves--;
+    state.swapsTaken++;
     updateHUD();
 
     await resolveMatchesAndCascades(matches, [cellA, cellB]);
+
+    // The Croupier: shift bottom row left every 3 swaps (if table not already won)
+    if (
+      rules.boss?.shiftBottomRowEvery &&
+      state.score < state.target &&
+      state.swapsTaken > 0 &&
+      state.swapsTaken % rules.boss.shiftBottomRowEvery === 0
+    ) {
+      await triggerCroupierShift();
+    }
+
     await checkPostTurnState();
     setBusy(false);
   }
@@ -535,10 +768,19 @@ whenDefined.then(async () => {
   tableResultModal.addEventListener('table-action', evt => {
     const { won } = (evt as CustomEvent<{ won: boolean }>).detail;
     if (won) {
-      startTable(state.tableIndex + 1, true);
+      openFavorPickerForPendingChoices();
     } else {
       startTable(0, false);
     }
+  });
+
+  favorPickerModal?.addEventListener('favor-selected', evt => {
+    const { favorId } = (evt as CustomEvent<{ favorId: FavorId }>).detail;
+    sfx.init();
+    sfx.favorClaim();
+    state.favors.push(favorId);
+    state.pendingFavorChoices = [];
+    startTable(state.tableIndex + 1, true);
   });
 
   btnHint?.addEventListener('click', () => {
@@ -556,11 +798,15 @@ whenDefined.then(async () => {
       sfx.invalid();
       return;
     }
+    const rules = getActiveRules();
     sfx.init();
     state.moves--;
-    state.board = createInitialBoard(state.rng);
+    state.board = createInitialBoard(state.rng, GRID_SIZE, {
+      lockedCells: rules.lockedCells,
+      faceDownBottomRows: rules.faceDownBottomRows,
+    });
     sfx.swap();
-    cardBoard.renderBoard(state.board, true);
+    cardBoard.renderBoard(state.board, true, rules.lockedCells);
     updateHUD();
     persistRun();
     cardBoard.showBanner('DECK SHUFFLED', '-1 Swap', 'gold');
@@ -573,7 +819,7 @@ whenDefined.then(async () => {
   });
 
   btnPayouts?.addEventListener('click', () => {
-    payoutsModal.open(DataStore.getHighScores(10), 'payouts');
+    payoutsModal.open(DataStore.getHighScores(10), 'payouts', state.favors);
   });
 
   payoutsModal.addEventListener('open-welcome', () => {

@@ -34,12 +34,14 @@ export interface Card {
   readonly id: number;
   readonly rank: RankDefinition;
   readonly suit: SuitDefinition;
+  readonly faceDown?: boolean;
 }
 
 export interface SerializedCardData {
   readonly id: number;
   readonly rank: RankLabel;
   readonly suit: SuitId;
+  readonly faceDown?: boolean;
 }
 
 export const SUITS: readonly SuitDefinition[] = Object.freeze([
@@ -220,16 +222,22 @@ export function getSuitById(id: SuitId): SuitDefinition {
   return suit;
 }
 
-export function createCard(rankLabel: RankLabel, suitId: SuitId, id?: number): Card {
+export function createCard(
+  rankLabel: RankLabel,
+  suitId: SuitId,
+  id?: number,
+  faceDown?: boolean
+): Card {
   const assignedId = id ?? nextCardId++;
   if (assignedId >= nextCardId) {
     nextCardId = assignedId + 1;
   }
-  return {
+  const card: Card = {
     id: assignedId,
     rank: getRankByLabel(rankLabel),
     suit: getSuitById(suitId),
   };
+  return faceDown ? { ...card, faceDown: true } : card;
 }
 
 const fallbackRng = new Rng(generateRunSeed());
@@ -245,13 +253,14 @@ export function createRandomCard(rng: RandomSource = fallbackRng): Card {
 }
 
 export function serializeCard(card: Card): SerializedCardData {
-  return {
+  const data: SerializedCardData = {
     id: card.id,
     rank: card.rank.label,
     suit: card.suit.id,
   };
+  return card.faceDown ? { ...data, faceDown: true } : data;
 }
 
 export function deserializeCard(data: SerializedCardData): Card {
-  return createCard(data.rank, data.suit, data.id);
+  return createCard(data.rank, data.suit, data.id, data.faceDown);
 }
