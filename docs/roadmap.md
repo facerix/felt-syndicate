@@ -1,6 +1,6 @@
 # Felt Syndicate — Progress & Roadmap
 
-**Current Checkpoint:** `v0.2.0` — Roguelike Bosses & Syndicate Favors (`https://felt-syndicate.facerix.com/`)
+**Current Checkpoint:** `v0.2.0` — Complete Roguelike PWA (Bosses, Favors, Seeds, Daily Table & Meta-Progression) (`https://felt-syndicate.facerix.com/`)
 
 ---
 
@@ -49,11 +49,25 @@
   - Precached `/src/syndicate.js` and `/components/FavorPickerModal.js` in `AppCacheResources.core` and added synthesized Web Audio cues for Boss triggers, Blind Dealer card flips, and Favor claims.
 - **Unit Tests (`tests/unit/syndicate.test.ts`):** Added 8 deterministic test suites (50 total passing tests) covering Boss rotation, locked-cell gravity/matching, row-shift wrap-around & cascade detection, face-down serialization & orthogonal flips, Velvet Viper red-suit penalties, deterministic Favor drafting, and stacked Favor math.
 
+### Phase 5 — Meta-Progression, Seeds & Polish
+- **Seed Display, Custom Seed & Daily Table (`src/rng.ts`, `components/PayoutsModal.ts`, `components/TableResultModal.ts`, `index.html`):**
+  - Added lossless hex seed formatting (`formatSeed`, e.g. `#7F3A9C2B`), flexible seed parsing (`parseSeed` for hex tags or arbitrary passphrases), and deterministic local-date Daily Table seeding (`getDailySeed`, `getDailyDateString`).
+  - Surfaced the active run seed in the footer chip, `<table-result-modal>` (with a 1-click **Replay Seed / Retry Daily** button on bust), High Scores rows (with `DAILY` badges & `Replay` triggers), and the new **Vault** tab inside `<payouts-modal>` (Copy Seed, Play Daily Table, and Custom Seed launcher).
+- **Roguelike Unlocks, Card Backs & Unlockable Favors (`src/meta.ts`, `src/DataStore.ts`, `src/syndicate.ts`):**
+  - Wired `DataStore`'s `UnlockRecord` to 6 lifetime milestones (*Pit Breaker*, *High Roller*, *On Fire*, *Vault Cracker*, *Royal Syndicate*, *Underboss*) with mid-run unlock banners.
+  - Added 5 neo-noir **Card Back Themes** (*Emerald Felt*, *Brass Filigree*, *Velvet Crimson*, *Midnight Gold*, *Obsidian Spade*) selectable in the Vault and applied live to `<card-board>` and `<hand-tray>`.
+  - Added 3 milestone-gated **Unlockable Favors** (**Double Down**, **Loaded Dice**, **Royal Tribute**) that automatically join the between-table draft pool once unlocked.
+- **Settings, Keyboard Play & Release Bump (`components/CardBoard.ts`, `index.ts`, `sw.js`, `sw-dev.js`, `package.json`):**
+  - Persisted sound mute and selected card back inside `DataStore`'s `PreferencesRecord`.
+  - Added full desktop keyboard controls: `Arrow` / `WASD` cursor movement & directional swap on `<card-board>`, `Enter`/`Space` select, `Escape` clear, `1`–`5` Hand Tray Sleights, `H` Hint, `M` Mute, and `L` Ledger.
+  - Bumped `package.json` and `sw.js` `VERSION` to `0.2.0` (`0.2.0-dev` in `sw-dev.js`) and added `/src/meta.js` to `sw-resources.js` so installed PWAs cleanly trigger `<update-notification>`.
+- **Unit Tests (`tests/unit/meta.test.ts`):** Added 5 deterministic test suites (55 total passing tests) covering seed parsing/formatting, Daily Table determinism, milestone unlock evaluators, card back gating, and unlockable Favor drafting/stacking.
+
 ### Verification Status at Checkpoint
 - `pnpm format` — clean
 - `pnpm lint` — 0 warnings, 0 errors
 - `pnpm typecheck` — 0 errors (`tsconfig.json` + `tsconfig.tests.json`)
-- `pnpm test` — 50/50 passing
+- `pnpm test` — 55/55 passing
 - `pnpm build` — clean output in `dist/`
 
 ---
@@ -63,16 +77,14 @@
 1. Verify `.env` has `DEPLOY_TARGET` configured (from `.env.example`).
 2. Run `pnpm build && pnpm deploy:dry-run` to inspect what `rsync` will push to `felt-syndicate.facerix.com`.
 3. Run `pnpm deploy` and verify on `https://felt-syndicate.facerix.com/`:
-   - Service worker registers (`sw.js`, version `0.1.0`) and caches core modules + fonts.
+   - Service worker registers (`sw.js`, version `0.2.0`) and triggers `<update-notification>` on existing installs.
    - Manifest, theme color (`#071311`), and custom spade icons render cleanly on mobile and desktop.
    - First-time `<welcome-modal>` appears once and persists dismissal across reload.
-   - Reloading mid-game resumes the exact board, tray, score, and RNG stream.
+   - Reloading mid-game resumes the exact board, tray, score, active Favors, pending Favor draft, mute state, card back, and RNG stream.
 
 ---
 
-## Next Steps
-
-### Phase 5 — Meta-Progression, Seeds & Polish
-- **Seed Display & Custom Seed / Daily Table:** Surface the active run's short hex seed (e.g. `#7F3A9C`) in the Syndicate Ledger and Table Result modal, with an option to replay a seed or play a deterministic Daily Table derived from `YYYY-MM-DD`.
-- **Roguelike Unlocks & Stats:** Use `DataStore`'s `UnlockRecord` to track lifetime milestones (e.g. first Royal Flush, first Tier 3 clear, boss defeats) that unlock new Favors or card backs.
-- **Settings & Polish:** Persist sound mute preference inside `DataStore`'s `PreferencesRecord`, add keyboard navigation for desktop play, and bump `sw.js` `VERSION` on each production release so installed PWAs trigger the `<update-notification>` banner cleanly.
+## Future Ideas (Post-v0.2.0)
+- **Daily Leaderboard & Shareable Run Card:** Copy a spoiler-free emoji summary of a Daily Table run (seed, tables cleared, best poker hand, total Chips).
+- **Endless Ascension Stakes:** Optional difficulty modifiers unlocked after defeating The Chairman (e.g. shorter swap budgets or stacked dual-Boss tables).
+- **Animated Poker Chip Tally & Particle Polish:** Subtle WebGL/Canvas chip burst when hitting Straight Flush or Royal Flush.

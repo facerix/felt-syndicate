@@ -9,14 +9,7 @@ import type { ActiveRunRecord } from '/src/DataStore.js';
 import { serviceWorkerManager } from '/src/ServiceWorkerManager.js';
 import { h } from '/src/domUtils.js';
 import { sfx } from '/src/audio.js';
-import {
-  CASCADE_BONUS_CHIPS,
-  GRID_SIZE,
-  HAND_SIZE,
-  deserializeCard,
-  getTableConfig,
-  serializeCard,
-} from '/src/deck.js';
+import { GRID_SIZE, HAND_SIZE, deserializeCard, getTableConfig, serializeCard } from '/src/deck.js';
 import type { Card } from '/src/deck.js';
 import {
   applyGravityAndRefill,
@@ -31,6 +24,8 @@ import {
   shiftRowLeft,
 } from '/src/matchEngine.js';
 import type { Board, CellCoord, MatchGroup } from '/src/matchEngine.js';
+import { evaluateHandUnlocks, evaluateTableClearUnlocks, getMilestoneByKey } from '/src/meta.js';
+import type { CardBackId, UnlockKey } from '/src/meta.js';
 import { calculateHandScore, evaluatePokerHand } from '/src/pokerEvaluator.js';
 import {
   draftFavors,
@@ -41,16 +36,23 @@ import {
   summarizeFavors,
 } from '/src/syndicate.js';
 import type { FavorDefinition, FavorId } from '/src/syndicate.js';
-import { Rng, generateRunSeed } from '/src/rng.js';
+import { Rng, formatSeed, generateRunSeed } from '/src/rng.js';
 
 import '/components/UpdateNotification.js';
 import '/components/ConfirmationModal.js';
 import '/components/CardBoard.js';
 import '/components/HandTray.js';
 import '/components/PayoutsModal.js';
+import type { LedgerTab } from '/components/PayoutsModal.js';
 import '/components/TableResultModal.js';
 import '/components/FavorPickerModal.js';
 import '/components/WelcomeModal.js';
+
+interface RunSeedOptions {
+  readonly seed: number;
+  readonly isDaily?: boolean;
+  readonly dailyDate?: string;
+}
 
 interface GameState {
   board: Board;
@@ -68,6 +70,8 @@ interface GameState {
   favors: string[];
   swapsTaken: number;
   pendingFavorChoices: FavorId[];
+  isDaily: boolean;
+  dailyDate?: string;
   rng: Rng;
 }
 
@@ -87,6 +91,8 @@ const state: GameState = {
   favors: [],
   swapsTaken: 0,
   pendingFavorChoices: [],
+  isDaily: false,
+  dailyDate: undefined,
   rng: new Rng(generateRunSeed()),
 };
 
@@ -129,6 +135,7 @@ whenDefined.then(async () => {
   const hudSleights = document.getElementById('hud-sleights');
   const hudProgressBar = document.getElementById('hud-progress-bar');
   const hudRunTotal = document.getElementById('hud-run-total');
+  const hudSeedBtn = document.getElementById('hud-seed-btn');
   const hudBossBanner = document.getElementById('hud-boss-banner');
   const hudBossName = document.getElementById('hud-boss-name');
   const hudBossRule = document.getElementById('hud-boss-rule');
@@ -145,6 +152,56 @@ whenDefined.then(async () => {
   if (!cardBoard || !handTray || !payoutsModal || !tableResultModal) {
     console.error('[FeltSyndicate] Required game components missing from DOM');
     return;
+  }
+
+  function applyCardBack(cardBackId: string): void {
+    cardBoard?.setCardBack(cardBackId);
+    handTray?.setCardBack(cardBackId);
+  }
+
+  function processUnlocks(keys: readonly UnlockKey[]): void {
+    for (const key of keys) {
+      if (!DataStore.grantUnlock(key)) continue;
+      const milestone = getMilestoneByKey(key);
+      if (milestone) {
+        sfx.favorClaim();
+        cardBoard?.showBanner(
+          `UNLOCKED: ${milestone.name.toUpperCase()}!`,
+          milestone.rewardSummary,
+          'gold'
+        );
+      }
+    }
+  }
+
+  function openLedger(tab: LedgerTab = 'payouts'): void {
+    payoutsModal?.open({
+      highScores: DataStore.getHighScores(10),
+      tab,
+      activeFavors: state.favors,
+      activeSeed: state.rng.seed,
+      isDaily: state.isDaily,
+      dailyDate: state.dailyDate,
+      unlockedKeys: DataStore.getUnlockedKeys(),
+      activeCardBack: DataStore.getCardBack(),
+    });
+  }
+
+  function syncMuteUI(muted: boolean): void {
+    if (!btnSound) return;
+    btnSound.setAttribute('aria-pressed', String(muted));
+    btnSound.title = muted ? 'Unmute Sound' : 'Mute Sound';
+  }
+
+  function isAnyModalOpen(): boolean {
+    const modals = [
+      payoutsModal,
+      tableResultModal,
+      favorPickerModal,
+      confirmationModal,
+      welcomeModal,
+    ];
+    return modals.some(modal => modal?.shadowRoot?.querySelector('dialog[open]') !== null);
   }
 
   function getActiveRules() {
@@ -251,6 +308,11 @@ whenDefined.then(async () => {
           : state.totalRunScore + state.score;
       hudRunTotal.textContent = `Run: ${displayRunTotal.toLocaleString()} Chips`;
     }
+    if (hudSeedBtn) {
+      const tag = formatSeed(state.rng.seed);
+      hudSeedBtn.textContent = state.isDaily ? `DAILY ${tag}` : tag;
+      hudSeedBtn.classList.toggle('is-daily', state.isDaily);
+    }
 
     const pct = Math.min(100, Math.round((state.score / state.target) * 100));
     if (hudProgressBar) hudProgressBar.style.width = `${pct}%`;
@@ -278,6 +340,8 @@ whenDefined.then(async () => {
       favors: [...state.favors],
       swapsTaken: state.swapsTaken,
       pendingFavorChoices: [...state.pendingFavorChoices],
+      isDaily: state.isDaily,
+      dailyDate: state.dailyDate,
       rngSeed: state.rng.seed,
       rngState: state.rng.state,
     });
@@ -293,7 +357,7 @@ whenDefined.then(async () => {
       .filter((f): f is FavorDefinition => f !== undefined);
 
     if (choices.length === 0) {
-      choices = draftFavors(state.rng.fork('favors'), 3);
+      choices = draftFavors(state.rng.fork('favors'), 3, DataStore.getUnlockedKeys());
       state.pendingFavorChoices = choices.map(f => f.id);
       persistRun();
     }
@@ -332,6 +396,8 @@ whenDefined.then(async () => {
       state.pendingFavorChoices = Array.isArray(saved.pendingFavorChoices)
         ? saved.pendingFavorChoices.filter(isFavorId)
         : [];
+      state.isDaily = saved.isDaily === true;
+      state.dailyDate = saved.dailyDate;
       const rules = getActiveRules();
       state.target = saved.target ?? rules.target;
       state.moves = saved.moves ?? rules.moves;
@@ -362,7 +428,7 @@ whenDefined.then(async () => {
     }
   }
 
-  function startTable(tableIdx: number, carryRunScore = false): void {
+  function startTable(tableIdx: number, carryRunScore = false, seedOptions?: RunSeedOptions): void {
     state.tableIndex = tableIdx;
     state.score = 0;
     state.swapsTaken = 0;
@@ -372,14 +438,16 @@ whenDefined.then(async () => {
       state.bestHandName = '—';
       state.bestHandTier = 99;
       state.favors = [];
-      state.rng = new Rng(generateRunSeed());
+      state.isDaily = seedOptions?.isDaily === true;
+      state.dailyDate = seedOptions?.dailyDate;
+      state.rng = new Rng(seedOptions?.seed ?? generateRunSeed());
     }
     const rules = getActiveRules();
     state.target = rules.target;
     state.moves = rules.moves;
     state.sleights = rules.sleights;
     state.handTray = [];
-    state.heat = 0;
+    state.heat = rules.startingHeat;
     state.board = createInitialBoard(state.rng, GRID_SIZE, {
       lockedCells: rules.lockedCells,
       faceDownBottomRows: rules.faceDownBottomRows,
@@ -395,6 +463,14 @@ whenDefined.then(async () => {
         `BOSS: ${rules.boss.name.toUpperCase()}`,
         rules.boss.shortRule,
         'crimson'
+      );
+    } else if (!carryRunScore && seedOptions) {
+      cardBoard?.showBanner(
+        seedOptions.isDaily ? 'DAILY TABLE' : 'CUSTOM SEED',
+        seedOptions.isDaily
+          ? `${seedOptions.dailyDate ?? ''} • ${formatSeed(state.rng.seed)}`
+          : formatSeed(state.rng.seed),
+        'cyan'
       );
     }
   }
@@ -431,11 +507,12 @@ whenDefined.then(async () => {
 
   async function evaluateAndScoreFullHand(): Promise<void> {
     const rules = getActiveRules();
+    const bankedHeatBeforeScore = state.heat;
     const result = evaluatePokerHand(state.handTray, {
       favors: state.favors,
       bossId: rules.boss?.id ?? null,
     });
-    const breakdown = calculateHandScore(result, state.heat);
+    const breakdown = calculateHandScore(result, bankedHeatBeforeScore);
 
     state.score += breakdown.totalScore;
     state.heat = 0;
@@ -471,6 +548,14 @@ whenDefined.then(async () => {
       await sleep(620);
     }
 
+    processUnlocks(
+      evaluateHandUnlocks({
+        handKey: result.key,
+        bankedHeat: bankedHeatBeforeScore,
+        runTotalChips: state.totalRunScore + state.score,
+      })
+    );
+
     state.handTray = [];
     renderHandTray();
   }
@@ -488,7 +573,7 @@ whenDefined.then(async () => {
       sfx.match(cascadeStep);
 
       if (cascadeStep > 1) {
-        const cascadePts = (cascadeStep - 1) * CASCADE_BONUS_CHIPS;
+        const cascadePts = (cascadeStep - 1) * rules.cascadeBonusChips;
         state.score += cascadePts;
         cardBoard?.showBanner(`CASCADE ×${cascadeStep}!`, `+${cascadePts} Chips`, 'cyan');
         updateHUD();
@@ -608,7 +693,15 @@ whenDefined.then(async () => {
 
     if (won) {
       state.totalRunScore = newRunTotal;
-      const drafted = draftFavors(state.rng.fork('favors'), 3);
+      processUnlocks(
+        evaluateTableClearUnlocks({
+          tableNumber: cfg.table,
+          tierNumber: cfg.tier,
+          defeatedBossId: rules.boss?.id ?? null,
+          runTotalChips: newRunTotal,
+        })
+      );
+      const drafted = draftFavors(state.rng.fork('favors'), 3, DataStore.getUnlockedKeys());
       state.pendingFavorChoices = drafted.map(f => f.id);
       persistRun();
     } else {
@@ -620,6 +713,8 @@ whenDefined.then(async () => {
           tierReached: cfg.tier,
           bestHandName: state.bestHandName,
           seed: state.rng.seed,
+          isDaily: state.isDaily,
+          dailyDate: state.dailyDate,
         });
       }
       DataStore.clearActiveRun();
@@ -636,6 +731,9 @@ whenDefined.then(async () => {
       bestHandName: state.bestHandName,
       isNewHighScore,
       bossDefeatedName: won ? (rules.boss?.name ?? null) : null,
+      seed: state.rng.seed,
+      isDaily: state.isDaily,
+      dailyDate: state.dailyDate,
     });
   }
 
@@ -736,16 +834,15 @@ whenDefined.then(async () => {
     void attemptSwap(from, to);
   });
 
-  handTray.addEventListener('sleight-card', evt => {
+  function discardTrayCardAt(index: number): void {
     if (state.isBusy) return;
     sfx.init();
     if (state.sleights <= 0) {
       sfx.invalid();
-      cardBoard.showBanner('NO SLEIGHTS!', '0 Sleights remaining this table', 'crimson');
+      cardBoard?.showBanner('NO SLEIGHTS!', '0 Sleights remaining this table', 'crimson');
       return;
     }
 
-    const { index } = (evt as CustomEvent<{ index: number }>).detail;
     if (index >= 0 && index < state.handTray.length) {
       state.handTray.splice(index, 1);
       state.sleights--;
@@ -753,6 +850,60 @@ whenDefined.then(async () => {
       updateHUD();
       persistRun();
     }
+  }
+
+  function confirmAndLaunchSeed(seedOptions: RunSeedOptions): void {
+    const hasProgress = state.score > 0 || state.totalRunScore > 0 || state.tableIndex > 0;
+    if (!hasProgress || !confirmationModal) {
+      DataStore.clearActiveRun();
+      startTable(0, false, seedOptions);
+      return;
+    }
+
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    confirmationModal.addEventListener(
+      'confirm',
+      () => {
+        controller.abort();
+        const finalScore = state.totalRunScore + state.score;
+        const cfg = getTableConfig(state.tableIndex);
+        if (finalScore > 0) {
+          DataStore.recordHighScore({
+            score: finalScore,
+            tableReached: cfg.table,
+            tierReached: cfg.tier,
+            bestHandName: state.bestHandName,
+            seed: state.rng.seed,
+            isDaily: state.isDaily,
+            dailyDate: state.dailyDate,
+          });
+        }
+        DataStore.clearActiveRun();
+        startTable(0, false, seedOptions);
+      },
+      { signal }
+    );
+    confirmationModal.addEventListener(
+      'cancel',
+      () => {
+        controller.abort();
+      },
+      { signal }
+    );
+
+    const label = seedOptions.isDaily
+      ? `Daily Table (${seedOptions.dailyDate ?? ''})`
+      : `Seed ${formatSeed(seedOptions.seed)}`;
+    confirmationModal.showModal(
+      `Abandon current run and launch ${label}? Your current score will be saved to the Ledger.`
+    );
+  }
+
+  handTray.addEventListener('sleight-card', evt => {
+    const { index } = (evt as CustomEvent<{ index: number }>).detail;
+    discardTrayCardAt(index);
   });
 
   handTray.addEventListener('sleight-hand', () => {
@@ -772,6 +923,11 @@ whenDefined.then(async () => {
     } else {
       startTable(0, false);
     }
+  });
+
+  tableResultModal.addEventListener('replay-seed', evt => {
+    const detail = (evt as CustomEvent<RunSeedOptions>).detail;
+    startTable(0, false, detail);
   });
 
   favorPickerModal?.addEventListener('favor-selected', evt => {
@@ -814,12 +970,71 @@ whenDefined.then(async () => {
 
   btnSound?.addEventListener('click', () => {
     const muted = sfx.toggleMute();
-    btnSound.setAttribute('aria-pressed', String(muted));
-    btnSound.title = muted ? 'Unmute Sound' : 'Mute Sound';
+    DataStore.setMuted(muted);
+    syncMuteUI(muted);
   });
 
   btnPayouts?.addEventListener('click', () => {
-    payoutsModal.open(DataStore.getHighScores(10), 'payouts', state.favors);
+    openLedger('payouts');
+  });
+
+  hudSeedBtn?.addEventListener('click', () => {
+    openLedger('vault');
+  });
+
+  payoutsModal.addEventListener('launch-seed', evt => {
+    const detail = (evt as CustomEvent<RunSeedOptions>).detail;
+    confirmAndLaunchSeed(detail);
+  });
+
+  payoutsModal.addEventListener('select-card-back', evt => {
+    const { cardBack } = (evt as CustomEvent<{ cardBack: CardBackId }>).detail;
+    DataStore.setCardBack(cardBack);
+    applyCardBack(cardBack);
+  });
+
+  // Global desktop keyboard shortcuts
+  window.addEventListener('keydown', (e: KeyboardEvent) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (isAnyModalOpen()) return;
+    const activeTag = document.activeElement?.tagName;
+    if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') return;
+
+    const key = e.key;
+    if (
+      (key === 'ArrowUp' || key === 'ArrowDown' || key === 'ArrowLeft' || key === 'ArrowRight') &&
+      document.activeElement !== cardBoard
+    ) {
+      e.preventDefault();
+      cardBoard.focusBoard();
+      return;
+    }
+
+    if (key === 'h' || key === 'H') {
+      e.preventDefault();
+      btnHint?.click();
+      return;
+    }
+
+    if (key === 'm' || key === 'M') {
+      e.preventDefault();
+      btnSound?.click();
+      return;
+    }
+
+    if (key === 'l' || key === 'L') {
+      e.preventDefault();
+      openLedger('payouts');
+      return;
+    }
+
+    if (key >= '1' && key <= '5') {
+      const slotIdx = Number.parseInt(key, 10) - 1;
+      if (slotIdx < state.handTray.length) {
+        e.preventDefault();
+        discardTrayCardAt(slotIdx);
+      }
+    }
   });
 
   payoutsModal.addEventListener('open-welcome', () => {
@@ -858,6 +1073,8 @@ whenDefined.then(async () => {
             tierReached: cfg.tier,
             bestHandName: state.bestHandName,
             seed: state.rng.seed,
+            isDaily: state.isDaily,
+            dailyDate: state.dailyDate,
           });
         }
         DataStore.clearActiveRun();
@@ -877,8 +1094,13 @@ whenDefined.then(async () => {
     );
   });
 
-  // Initialize DataStore and resume active run if available
+  // Initialize DataStore, restore preferences (mute + card back), and resume active run
   await DataStore.init();
+  const savedMuted = DataStore.isMuted();
+  sfx.muted = savedMuted;
+  syncMuteUI(savedMuted);
+  applyCardBack(DataStore.getCardBack());
+
   const savedRun = DataStore.getActiveRun();
   if (savedRun && restoreRun(savedRun)) {
     if (savedRun.score > 0 || savedRun.tableIndex > 0 || savedRun.handTray.length > 0) {

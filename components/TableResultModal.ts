@@ -4,6 +4,7 @@
  */
 
 import { h } from '/src/domUtils.js';
+import { formatSeed } from '/src/rng.js';
 
 export interface TableResultDetails {
   readonly won: boolean;
@@ -16,6 +17,9 @@ export interface TableResultDetails {
   readonly bestHandName: string;
   readonly isNewHighScore: boolean;
   readonly bossDefeatedName?: string | null;
+  readonly seed?: number;
+  readonly isDaily?: boolean;
+  readonly dailyDate?: string;
 }
 
 const CSS = `
@@ -159,6 +163,44 @@ dialog.lost .title {
 .btn-action:active {
   transform: scale(0.98);
 }
+
+.actions-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.btn-replay-seed {
+  width: 100%;
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.12);
+  color: #7dd3fc;
+  font-family: var(--font-display, 'Chakra Petch', sans-serif);
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.btn-replay-seed:hover {
+  background: rgba(56, 189, 248, 0.24);
+}
+
+.btn-replay-seed[hidden] {
+  display: none;
+}
+
+.seed-row[hidden] {
+  display: none;
+}
+
+.stat-val.seed {
+  color: #cbd5e1;
+  font-size: 0.76rem;
+}
 `;
 
 export class TableResultModal extends HTMLElement {
@@ -172,8 +214,14 @@ export class TableResultModal extends HTMLElement {
   #swapBonusEl: HTMLSpanElement;
   #runTotalEl: HTMLSpanElement;
   #bestHandEl: HTMLSpanElement;
+  #seedRowEl: HTMLDivElement;
+  #seedValEl: HTMLSpanElement;
   #actionBtn: HTMLButtonElement;
+  #replaySeedBtn: HTMLButtonElement;
   #lastWon = false;
+  #lastSeed: number | undefined = undefined;
+  #lastIsDaily = false;
+  #lastDailyDate: string | undefined = undefined;
 
   constructor() {
     super();
@@ -192,6 +240,11 @@ export class TableResultModal extends HTMLElement {
     this.#swapBonusEl = h('span', { className: 'stat-val cyan' });
     this.#runTotalEl = h('span', { className: 'stat-val' });
     this.#bestHandEl = h('span', { className: 'stat-val emerald' });
+    this.#seedValEl = h('span', { className: 'stat-val seed' });
+    this.#seedRowEl = h('div', { className: 'stat-row seed-row', hidden: true }, [
+      h('span', { className: 'stat-label', textContent: 'Run Seed' }),
+      this.#seedValEl,
+    ]);
 
     this.#actionBtn = h('button', { type: 'button', className: 'btn-action' });
     this.#actionBtn.addEventListener('click', () => {
@@ -201,6 +254,28 @@ export class TableResultModal extends HTMLElement {
           bubbles: true,
           composed: true,
           detail: { won: this.#lastWon },
+        })
+      );
+    });
+
+    this.#replaySeedBtn = h('button', {
+      type: 'button',
+      className: 'btn-replay-seed',
+      textContent: 'REPLAY THIS SEED ↻',
+      hidden: true,
+    });
+    this.#replaySeedBtn.addEventListener('click', () => {
+      if (typeof this.#lastSeed !== 'number') return;
+      this.close();
+      this.dispatchEvent(
+        new CustomEvent<{ seed: number; isDaily: boolean; dailyDate?: string }>('replay-seed', {
+          bubbles: true,
+          composed: true,
+          detail: {
+            seed: this.#lastSeed,
+            isDaily: this.#lastIsDaily,
+            dailyDate: this.#lastDailyDate,
+          },
         })
       );
     });
@@ -227,8 +302,9 @@ export class TableResultModal extends HTMLElement {
           h('span', { className: 'stat-label', textContent: 'Best Hand Played' }),
           this.#bestHandEl,
         ]),
+        this.#seedRowEl,
       ]),
-      this.#actionBtn,
+      h('div', { className: 'actions-stack' }, [this.#actionBtn, this.#replaySeedBtn]),
     ]);
 
     // Prevent Escape from leaving the user stranded in an end-of-table state
@@ -241,6 +317,9 @@ export class TableResultModal extends HTMLElement {
 
   open(details: TableResultDetails): void {
     this.#lastWon = details.won;
+    this.#lastSeed = details.seed;
+    this.#lastIsDaily = details.isDaily === true;
+    this.#lastDailyDate = details.dailyDate;
     this.#dialog.classList.toggle('lost', !details.won);
 
     this.#iconEl.textContent = details.won ? '🏆' : '🃏';
@@ -260,7 +339,24 @@ export class TableResultModal extends HTMLElement {
     this.#swapBonusEl.textContent = `+${details.swapBonus.toLocaleString()}`;
     this.#runTotalEl.textContent = details.runTotal.toLocaleString();
     this.#bestHandEl.textContent = details.bestHandName;
+
+    if (typeof details.seed === 'number') {
+      this.#seedRowEl.hidden = false;
+      const tag = formatSeed(details.seed);
+      this.#seedValEl.textContent = details.isDaily
+        ? `DAILY ${details.dailyDate ?? ''} • ${tag}`
+        : tag;
+    } else {
+      this.#seedRowEl.hidden = true;
+    }
+
     this.#actionBtn.textContent = details.won ? 'CLAIM SYNDICATE FAVOR →' : 'NEW RUN ↻';
+    this.#replaySeedBtn.hidden = details.won || typeof details.seed !== 'number';
+    if (!details.won && typeof details.seed === 'number') {
+      this.#replaySeedBtn.textContent = details.isDaily
+        ? 'RETRY DAILY TABLE ↻'
+        : `REPLAY ${formatSeed(details.seed)} ↻`;
+    }
 
     if (!this.#dialog.open) {
       this.#dialog.showModal();

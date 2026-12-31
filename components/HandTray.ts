@@ -160,6 +160,26 @@ const CSS = `
   cursor: pointer;
 }
 
+.tray-panel[data-card-back='brass_filigree'] .tray-slot.filled {
+  border-color: #8c6e2a;
+  background: linear-gradient(160deg, #272216 0%, #13110c 100%);
+}
+
+.tray-panel[data-card-back='velvet_crimson'] .tray-slot.filled {
+  border-color: #8a3450;
+  background: linear-gradient(160deg, #2c141d 0%, #160a10 100%);
+}
+
+.tray-panel[data-card-back='midnight_gold'] .tray-slot.filled {
+  border-color: #48659c;
+  background: linear-gradient(160deg, #162038 0%, #0b1121 100%);
+}
+
+.tray-panel[data-card-back='obsidian_spade'] .tray-slot.filled {
+  border-color: #5b6670;
+  background: linear-gradient(160deg, #1f2428 0%, #0d1012 100%);
+}
+
 .tray-slot.filled.can-sleight::after {
   content: '✕';
   position: absolute;
@@ -257,6 +277,7 @@ const CSS = `
 
 export class HandTray extends HTMLElement {
   #root: ShadowRoot;
+  #panel: HTMLElement;
   #previewEl: HTMLSpanElement;
   #heatEl: HTMLSpanElement;
   #btnClearAll: HTMLButtonElement;
@@ -311,7 +332,7 @@ export class HandTray extends HTMLElement {
       slotsGrid.appendChild(btn);
     }
 
-    const panel = h('section', { className: 'tray-panel', ariaLabel: '5-Card Poker Hand Tray' }, [
+    this.#panel = h('section', { className: 'tray-panel', ariaLabel: '5-Card Poker Hand Tray' }, [
       h('div', { className: 'tray-header' }, [
         h('div', { className: 'tray-meta' }, [
           h('span', { className: 'tray-label', textContent: '5-Card Hand' }),
@@ -324,7 +345,11 @@ export class HandTray extends HTMLElement {
       this.#hintEl,
     ]);
 
-    this.#root.append(h('style', { textContent: CSS }), panel);
+    this.#root.append(h('style', { textContent: CSS }), this.#panel);
+  }
+
+  setCardBack(cardBackId: string): void {
+    this.#panel.dataset.cardBack = cardBackId;
   }
 
   update(

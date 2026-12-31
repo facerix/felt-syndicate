@@ -45,6 +45,53 @@ const CSS = `
   width: 100%;
   height: 100%;
   touch-action: none;
+  outline: none;
+}
+
+.grid-layer:focus-visible {
+  box-shadow: inset 0 0 0 2px rgba(56, 189, 248, 0.45);
+  border-radius: 12px;
+}
+
+/* Unlockable Card Back Themes */
+.board-wrapper[data-card-back='brass_filigree'] .card-inner {
+  background: linear-gradient(155deg, #272216 0%, #13110c 100%);
+  border-color: #6b5422;
+}
+
+.board-wrapper[data-card-back='brass_filigree'] .card-tile:hover .card-inner {
+  border-color: #b58d35;
+  background: linear-gradient(155deg, #322a1b 0%, #18150e 100%);
+}
+
+.board-wrapper[data-card-back='velvet_crimson'] .card-inner {
+  background: linear-gradient(155deg, #2c141d 0%, #160a10 100%);
+  border-color: #6c283e;
+}
+
+.board-wrapper[data-card-back='velvet_crimson'] .card-tile:hover .card-inner {
+  border-color: #b24365;
+  background: linear-gradient(155deg, #381926 0%, #1d0d14 100%);
+}
+
+.board-wrapper[data-card-back='midnight_gold'] .card-inner {
+  background: linear-gradient(155deg, #162038 0%, #0b1121 100%);
+  border-color: #364e7a;
+}
+
+.board-wrapper[data-card-back='midnight_gold'] .card-tile:hover .card-inner {
+  border-color: #6082bf;
+  background: linear-gradient(155deg, #1d2947 0%, #0f172b 100%);
+}
+
+.board-wrapper[data-card-back='obsidian_spade'] .card-inner {
+  background: linear-gradient(155deg, #1f2428 0%, #0d1012 100%);
+  border-color: #464f57;
+}
+
+.board-wrapper[data-card-back='obsidian_spade'] .card-tile:hover .card-inner {
+  border-color: #7d8994;
+  background: linear-gradient(155deg, #282f34 0%, #121619 100%);
 }
 
 .card-tile {
@@ -100,6 +147,13 @@ const CSS = `
     0 0 0 2px rgba(251, 191, 36, 0.45),
     0 6px 14px rgba(251, 191, 36, 0.3);
   transform: scale(1.07);
+}
+
+.card-tile.kb-cursor:not(.selected) .card-inner {
+  border-color: #38bdf8;
+  box-shadow:
+    0 0 0 2px rgba(56, 189, 248, 0.5),
+    0 4px 12px rgba(56, 189, 248, 0.25);
 }
 
 .card-tile.hint .card-inner {
@@ -377,6 +431,8 @@ export class CardBoard extends HTMLElement {
   #wrapper: HTMLDivElement;
   #gridLayer: HTMLDivElement;
   #selectedCell: CellCoord | null = null;
+  #cursorCell: CellCoord | null = null;
+  #keyboardActive = false;
   #lockedCells: readonly CellCoord[] = [];
   #isBusy = false;
   #drag: PointerDragState | null = null;
@@ -385,11 +441,31 @@ export class CardBoard extends HTMLElement {
     super();
     this.#root = this.attachShadow({ mode: 'open' });
 
-    this.#gridLayer = h('div', { className: 'grid-layer', role: 'grid' });
+    this.#gridLayer = h('div', {
+      className: 'grid-layer',
+      role: 'grid',
+      tabIndex: 0,
+      ariaLabel:
+        '7 by 7 card board. Use Arrow keys or WASD to move cursor, Enter or Space to select and swap.',
+    });
     this.#wrapper = h('div', { className: 'board-wrapper' }, [this.#gridLayer]);
 
     this.#bindGridPointerEvents();
+    this.#bindKeyboardEvents();
     this.#root.append(h('style', { textContent: CSS }), this.#wrapper);
+  }
+
+  setCardBack(cardBackId: string): void {
+    this.#wrapper.dataset.cardBack = cardBackId;
+  }
+
+  focusBoard(): void {
+    this.#keyboardActive = true;
+    if (!this.#cursorCell || isCellLocked(this.#cursorCell, this.#lockedCells)) {
+      this.#cursorCell = { r: 0, c: 0 };
+    }
+    this.#gridLayer.focus({ preventScroll: true });
+    this.#updateCursorVisuals();
   }
 
   setBusy(busy: boolean): void {
@@ -426,6 +502,9 @@ export class CardBoard extends HTMLElement {
         }
         this.#gridLayer.appendChild(tileEl);
       }
+    }
+    if (this.#keyboardActive) {
+      this.#updateCursorVisuals();
     }
   }
 
@@ -639,10 +718,140 @@ export class CardBoard extends HTMLElement {
       const el = this.#getTileEl(this.#selectedCell.r, this.#selectedCell.c);
       if (el) el.classList.add('selected');
     }
+    this.#updateCursorVisuals();
+  }
+
+  #updateCursorVisuals(): void {
+    this.#gridLayer
+      .querySelectorAll('.card-tile.kb-cursor')
+      .forEach(el => el.classList.remove('kb-cursor'));
+
+    if (this.#keyboardActive && this.#cursorCell) {
+      const el = this.#getTileEl(this.#cursorCell.r, this.#cursorCell.c);
+      if (el) el.classList.add('kb-cursor');
+    }
+  }
+
+  #bindKeyboardEvents(): void {
+    this.#gridLayer.addEventListener('focus', () => {
+      if (!this.#cursorCell) {
+        this.#cursorCell = { r: 0, c: 0 };
+      }
+      if (this.#gridLayer.matches(':focus-visible')) {
+        this.#keyboardActive = true;
+      }
+      this.#updateCursorVisuals();
+    });
+
+    this.#gridLayer.addEventListener('blur', () => {
+      this.#keyboardActive = false;
+      this.#updateCursorVisuals();
+    });
+
+    this.#gridLayer.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (this.#isBusy) return;
+
+      let dr = 0;
+      let dc = 0;
+      switch (e.key) {
+        case 'ArrowUp':
+        case 'w':
+        case 'W':
+          dr = -1;
+          break;
+        case 'ArrowDown':
+        case 's':
+        case 'S':
+          dr = 1;
+          break;
+        case 'ArrowLeft':
+        case 'a':
+        case 'A':
+          dc = -1;
+          break;
+        case 'ArrowRight':
+        case 'd':
+        case 'D':
+          dc = 1;
+          break;
+        case 'Enter':
+        case ' ': {
+          e.preventDefault();
+          this.#keyboardActive = true;
+          if (!this.#cursorCell) {
+            this.#cursorCell = { r: 0, c: 0 };
+          }
+          if (!isCellLocked(this.#cursorCell, this.#lockedCells)) {
+            this.#handleCellClick(this.#cursorCell);
+          }
+          return;
+        }
+        case 'Escape': {
+          if (this.#selectedCell) {
+            e.preventDefault();
+            this.clearSelection();
+          }
+          return;
+        }
+        default:
+          return;
+      }
+
+      e.preventDefault();
+      this.#keyboardActive = true;
+
+      if (!this.#cursorCell) {
+        this.#cursorCell = { r: 0, c: 0 };
+        this.#updateCursorVisuals();
+        return;
+      }
+
+      // If a tile is selected, pressing a direction key swaps it immediately in that direction
+      if (this.#selectedCell) {
+        const target: CellCoord = {
+          r: this.#selectedCell.r + dr,
+          c: this.#selectedCell.c + dc,
+        };
+        if (
+          target.r >= 0 &&
+          target.r < GRID_SIZE &&
+          target.c >= 0 &&
+          target.c < GRID_SIZE &&
+          !isCellLocked(target, this.#lockedCells)
+        ) {
+          const from = this.#selectedCell;
+          this.#cursorCell = target;
+          this.clearSelection();
+          this.#emitSwap(from, target);
+        }
+        return;
+      }
+
+      // Otherwise move the keyboard cursor, stepping cleanly past locked obstacles
+      let nextR = this.#cursorCell.r + dr;
+      let nextC = this.#cursorCell.c + dc;
+      while (
+        nextR >= 0 &&
+        nextR < GRID_SIZE &&
+        nextC >= 0 &&
+        nextC < GRID_SIZE &&
+        isCellLocked({ r: nextR, c: nextC }, this.#lockedCells)
+      ) {
+        nextR += dr;
+        nextC += dc;
+      }
+
+      if (nextR >= 0 && nextR < GRID_SIZE && nextC >= 0 && nextC < GRID_SIZE) {
+        this.#cursorCell = { r: nextR, c: nextC };
+        this.#updateCursorVisuals();
+      }
+    });
   }
 
   #bindGridPointerEvents(): void {
     this.#gridLayer.addEventListener('pointerdown', (e: PointerEvent) => {
+      this.#keyboardActive = false;
+      this.#updateCursorVisuals();
       if (this.#isBusy) return;
       const target = (e.target as HTMLElement | null)?.closest<HTMLDivElement>('.card-tile');
       if (!target) return;

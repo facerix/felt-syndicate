@@ -6,8 +6,9 @@
  * deterministically between Tables via `rng.fork('favors')`.
  */
 
-import { HEAT_MULT_PER_EXTRA_TILE, getTableConfig } from '/src/deck.js';
+import { CASCADE_BONUS_CHIPS, HEAT_MULT_PER_EXTRA_TILE, getTableConfig } from '/src/deck.js';
 import type { TableConfig } from '/src/deck.js';
+import type { UnlockKey } from '/src/meta.js';
 import type { RandomSource } from '/src/rng.js';
 
 export type BossId = 'pit_boss' | 'croupier' | 'velvet_viper' | 'blind_dealer' | 'chairman';
@@ -31,7 +32,15 @@ export interface BossDefinition {
   readonly stealSleightOnHighCard?: boolean;
 }
 
-export type FavorId = 'marked_aces' | 'quick_hands' | 'cold_deck' | 'house_cut' | 'emerald_felt';
+export type FavorId =
+  | 'marked_aces'
+  | 'quick_hands'
+  | 'cold_deck'
+  | 'house_cut'
+  | 'emerald_felt'
+  | 'double_down'
+  | 'loaded_dice'
+  | 'royal_tribute';
 
 export interface FavorDefinition {
   readonly id: FavorId;
@@ -40,6 +49,7 @@ export interface FavorDefinition {
   readonly description: string;
   readonly flavor: string;
   readonly icon: string;
+  readonly requiredUnlock?: UnlockKey;
 }
 
 export interface FavorStack {
@@ -53,7 +63,9 @@ export interface EffectiveTableRules {
   readonly target: number;
   readonly moves: number;
   readonly sleights: number;
+  readonly startingHeat: number;
   readonly heatPerExtraTile: number;
+  readonly cascadeBonusChips: number;
   readonly lockedCells: readonly BossCoord[];
   readonly faceDownBottomRows: number;
 }
@@ -63,6 +75,9 @@ export const QUICK_HANDS_BONUS_SWAPS = 2;
 export const COLD_DECK_BONUS_SLEIGHTS = 1;
 export const HOUSE_CUT_BONUS_HEAT = 1;
 export const EMERALD_FELT_BONUS_MULT = 2;
+export const DOUBLE_DOWN_STARTING_HEAT = 2;
+export const LOADED_DICE_CASCADE_BONUS = 150;
+export const ROYAL_TRIBUTE_BONUS_CHIPS = 150;
 
 export const BOSSES: readonly BossDefinition[] = Object.freeze([
   {
@@ -156,6 +171,33 @@ export const FAVORS: readonly FavorDefinition[] = Object.freeze([
     flavor: 'The house cloth remembers a suited hand.',
     icon: '♦',
   },
+  {
+    id: 'double_down',
+    name: 'Double Down',
+    shortEffect: '+2× Starting Heat',
+    description: 'Begin every Table with +2× Heat already banked for your opening hand.',
+    flavor: 'Walk in hot and let the table chase you.',
+    icon: '🎲',
+    requiredUnlock: 'high_roller_10k',
+  },
+  {
+    id: 'loaded_dice',
+    name: 'Loaded Dice',
+    shortEffect: '+150 Cascade Chips',
+    description: 'Each cascade step awards +150 extra instant Chips on top of the base +150.',
+    flavor: 'Gravity always leans toward the Syndicate.',
+    icon: '⛓',
+    requiredUnlock: 'tier_3_clear',
+  },
+  {
+    id: 'royal_tribute',
+    name: 'Royal Tribute',
+    shortEffect: '+150 Chips on High Hands',
+    description: 'Straights, Flushes, Full Houses, Quads, and higher gain +150 base Chips.',
+    flavor: 'The Vault pays tribute to clean five-card hands.',
+    icon: '👑',
+    requiredUnlock: 'royal_flush',
+  },
 ]);
 
 const BOSS_BY_ID = new Map<BossId, BossDefinition>(BOSSES.map(b => [b.id, b]));
@@ -217,11 +259,23 @@ export function summarizeFavors(favors: readonly string[]): FavorStack[] {
 }
 
 /**
+ * Returns the Favors available for drafting given the player's lifetime unlocks.
+ * Without unlocks, returns the 5 core Favors.
+ */
+export function getAvailableFavors(unlockedKeys: readonly string[] = []): FavorDefinition[] {
+  return FAVORS.filter(f => !f.requiredUnlock || unlockedKeys.includes(f.requiredUnlock));
+}
+
+/**
  * Deterministically drafts `count` distinct Syndicate Favors using the supplied
  * RNG stream (typically `state.rng.fork('favors')`).
  */
-export function draftFavors(rng: RandomSource, count = 3): FavorDefinition[] {
-  const pool = [...FAVORS];
+export function draftFavors(
+  rng: RandomSource,
+  count = 3,
+  unlockedKeys: readonly string[] = []
+): FavorDefinition[] {
+  const pool = getAvailableFavors(unlockedKeys);
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(rng.next() * (i + 1));
     const tmp = pool[i];
@@ -233,6 +287,10 @@ export function draftFavors(rng: RandomSource, count = 3): FavorDefinition[] {
 
 export function getHeatPerExtraTile(favors: readonly string[] = []): number {
   return HEAT_MULT_PER_EXTRA_TILE + countFavor(favors, 'house_cut') * HOUSE_CUT_BONUS_HEAT;
+}
+
+export function getCascadeBonusChips(favors: readonly string[] = []): number {
+  return CASCADE_BONUS_CHIPS + countFavor(favors, 'loaded_dice') * LOADED_DICE_CASCADE_BONUS;
 }
 
 /**
@@ -256,7 +314,9 @@ export function getEffectiveTableRules(
     target: rawTarget,
     moves: config.moves + countFavor(favors, 'quick_hands') * QUICK_HANDS_BONUS_SWAPS,
     sleights: config.sleights + countFavor(favors, 'cold_deck') * COLD_DECK_BONUS_SLEIGHTS,
+    startingHeat: countFavor(favors, 'double_down') * DOUBLE_DOWN_STARTING_HEAT,
     heatPerExtraTile: getHeatPerExtraTile(favors),
+    cascadeBonusChips: getCascadeBonusChips(favors),
     lockedCells: boss?.lockedCells ?? [],
     faceDownBottomRows: boss?.faceDownBottomRows ?? 0,
   };

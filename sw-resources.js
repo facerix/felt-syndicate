@@ -9,6 +9,7 @@ const AppCacheResources = Object.freeze({
     '/src/deck.js',
     '/src/domUtils.js',
     '/src/matchEngine.js',
+    '/src/meta.js',
     '/src/pokerEvaluator.js',
     '/src/rng.js',
     '/src/ServiceWorkerManager.js',

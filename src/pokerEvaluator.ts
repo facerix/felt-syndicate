@@ -7,7 +7,12 @@
 
 import { HAND_PAYOUTS } from '/src/deck.js';
 import type { Card, HandKey } from '/src/deck.js';
-import { EMERALD_FELT_BONUS_MULT, MARKED_ACES_BONUS_CHIPS, countFavor } from '/src/syndicate.js';
+import {
+  EMERALD_FELT_BONUS_MULT,
+  MARKED_ACES_BONUS_CHIPS,
+  ROYAL_TRIBUTE_BONUS_CHIPS,
+  countFavor,
+} from '/src/syndicate.js';
 import type { BossId } from '/src/syndicate.js';
 
 export type EvaluatedHandKey = HandKey | 'EMPTY';
@@ -95,9 +100,11 @@ export function evaluatePokerHand(
   const favors = modifiers.favors ?? [];
   const isFlushFamily =
     matchedKey === 'FLUSH' || matchedKey === 'STRAIGHT_FLUSH' || matchedKey === 'ROYAL_FLUSH';
+  const isHighTierHand = payoutIdx <= 5; // Straight (5) through Royal Flush (0)
   const penalizeRedCards = modifiers.bossId === 'velvet_viper' && !isFlushFamily;
   const markedAcesStacks = countFavor(favors, 'marked_aces');
   const emeraldFeltStacks = countFavor(favors, 'emerald_felt');
+  const royalTributeStacks = countFavor(favors, 'royal_tribute');
 
   let baseCardChips = 0;
   let bossChipPenalty = 0;
@@ -116,6 +123,10 @@ export function evaluatePokerHand(
     if (markedAcesStacks > 0 && card.rank.label === 'A') {
       favorChipsBonus += markedAcesStacks * MARKED_ACES_BONUS_CHIPS;
     }
+  }
+
+  if (isHighTierHand && royalTributeStacks > 0) {
+    favorChipsBonus += royalTributeStacks * ROYAL_TRIBUTE_BONUS_CHIPS;
   }
 
   const cardChips = baseCardChips + favorChipsBonus;

@@ -32,6 +32,8 @@ export interface ActiveRunRecord {
   favors: string[];
   swapsTaken?: number;
   pendingFavorChoices?: string[];
+  isDaily?: boolean;
+  dailyDate?: string;
   rngSeed?: number;
   rngState?: number;
   updatedAt: number;
@@ -45,6 +47,8 @@ export interface HighScoreRecord {
   tierReached: number;
   bestHandName: string;
   seed?: number;
+  isDaily?: boolean;
+  dailyDate?: string;
   completedAt: number;
 }
 
@@ -59,6 +63,8 @@ export interface PreferencesRecord {
   id: typeof PREFERENCES_ID;
   type: 'preferences';
   welcomeSeen: boolean;
+  muted?: boolean;
+  cardBack?: string;
   updatedAt: number;
 }
 
@@ -248,21 +254,21 @@ class DataStore extends EventTarget {
       id: PREFERENCES_ID,
       type: 'preferences',
       welcomeSeen: false,
+      muted: false,
+      cardBack: 'emerald_classic',
       updatedAt: 0,
     };
   }
 
-  hasSeenWelcome(): boolean {
-    return this.getPreferences().welcomeSeen;
-  }
-
-  markWelcomeSeen(): PreferencesRecord {
+  #savePreferences(
+    patch: Partial<Omit<PreferencesRecord, 'id' | 'type' | 'updatedAt'>>
+  ): PreferencesRecord {
     const existing = this.getPreferences();
     const record: PreferencesRecord = {
       ...existing,
+      ...patch,
       id: PREFERENCES_ID,
       type: 'preferences',
-      welcomeSeen: true,
       updatedAt: Date.now(),
     };
     if (this.#itemsById.has(PREFERENCES_ID)) {
@@ -271,6 +277,60 @@ class DataStore extends EventTarget {
       this.addItem(record);
     }
     return record;
+  }
+
+  hasSeenWelcome(): boolean {
+    return this.getPreferences().welcomeSeen;
+  }
+
+  markWelcomeSeen(): PreferencesRecord {
+    return this.#savePreferences({ welcomeSeen: true });
+  }
+
+  isMuted(): boolean {
+    return this.getPreferences().muted === true;
+  }
+
+  setMuted(muted: boolean): PreferencesRecord {
+    return this.#savePreferences({ muted });
+  }
+
+  getCardBack(): string {
+    return this.getPreferences().cardBack || 'emerald_classic';
+  }
+
+  setCardBack(cardBack: string): PreferencesRecord {
+    return this.#savePreferences({ cardBack });
+  }
+
+  getUnlocks(): UnlockRecord[] {
+    return this.#items
+      .filter((r): r is UnlockRecord => r.type === 'unlock')
+      .sort((a, b) => a.unlockedAt - b.unlockedAt);
+  }
+
+  getUnlockedKeys(): string[] {
+    return this.getUnlocks().map(u => u.key);
+  }
+
+  hasUnlock(key: string): boolean {
+    return this.#items.some(r => r.type === 'unlock' && r.key === key);
+  }
+
+  /**
+   * Records a lifetime UnlockRecord if not already unlocked.
+   * Returns `true` when newly unlocked, `false` if previously earned.
+   */
+  grantUnlock(key: string): boolean {
+    if (this.hasUnlock(key)) return false;
+    const record: UnlockRecord = {
+      id: '',
+      type: 'unlock',
+      key,
+      unlockedAt: Date.now(),
+    };
+    this.addItem(record);
+    return true;
   }
 }
 
