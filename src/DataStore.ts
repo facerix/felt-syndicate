@@ -1,16 +1,65 @@
-// singleton class to manage the user's data
+// Singleton store managing Felt Syndicate's local persistence
+// (in-progress runs, high scores, and future roguelike unlocks).
 
 import { v4WithTimestamp } from '/src/uuid.js';
+import type { RankLabel, SuitId } from '/src/deck.js';
 
-/**
- * Minimum shape of a record. Apps consuming this template are expected to
- * extend it with their own fields; the store doesn't care what else lives on
- * the object, only that every record has an id.
- */
-export interface DataRecord {
-  id: string;
-  [key: string]: unknown;
+export const STORAGE_KEY = 'felt-syndicate-records';
+export const ACTIVE_RUN_ID = 'active-run';
+export const PREFERENCES_ID = 'preferences';
+
+export interface SerializedCard {
+  id: number;
+  rank: RankLabel;
+  suit: SuitId;
 }
+
+export interface ActiveRunRecord {
+  id: typeof ACTIVE_RUN_ID;
+  type: 'active-run';
+  board: (SerializedCard | null)[][];
+  handTray: SerializedCard[];
+  score: number;
+  totalRunScore: number;
+  target: number;
+  moves: number;
+  sleights: number;
+  tableIndex: number;
+  heat: number;
+  bestHandName: string;
+  bestHandTier: number;
+  favors: string[];
+  rngSeed?: number;
+  rngState?: number;
+  updatedAt: number;
+}
+
+export interface HighScoreRecord {
+  id: string;
+  type: 'high-score';
+  score: number;
+  tableReached: number;
+  tierReached: number;
+  bestHandName: string;
+  seed?: number;
+  completedAt: number;
+}
+
+export interface UnlockRecord {
+  id: string;
+  type: 'unlock';
+  key: string;
+  unlockedAt: number;
+}
+
+export interface PreferencesRecord {
+  id: typeof PREFERENCES_ID;
+  type: 'preferences';
+  welcomeSeen: boolean;
+  updatedAt: number;
+}
+
+export type DataRecord = ActiveRunRecord | HighScoreRecord | UnlockRecord | PreferencesRecord;
 
 export type ChangeType = 'init' | 'add' | 'update' | 'delete';
 
@@ -51,21 +100,21 @@ class DataStore extends EventTarget {
       });
       return records as DataRecord[];
     } catch (error) {
-      console.warn('[DataStore] Failed to parse stored JSON, resetting items.', error);
+      console.warn('[DataStore] Failed to parse stored JSON, resetting records.', error);
       try {
-        window.localStorage.setItem('items', '[]');
+        window.localStorage.setItem(STORAGE_KEY, '[]');
       } catch (storageError) {
-        console.warn('[DataStore] Failed to reset stored items.', storageError);
+        console.warn('[DataStore] Failed to reset stored records.', storageError);
       }
       return [];
     }
   }
 
   async init(): Promise<void> {
-    let savedItemsJson = window.localStorage.getItem('items');
+    let savedItemsJson = window.localStorage.getItem(STORAGE_KEY);
     if (!savedItemsJson) {
       savedItemsJson = '[]';
-      window.localStorage.setItem('items', savedItemsJson);
+      window.localStorage.setItem(STORAGE_KEY, savedItemsJson);
     }
     this.#items = this.#loadRecordsFromJson(savedItemsJson);
     this.#reindex();
@@ -86,7 +135,7 @@ class DataStore extends EventTarget {
   }
 
   #saveItems(): void {
-    window.localStorage.setItem('items', JSON.stringify(this.#items));
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(this.#items));
   }
 
   #emitChangeEvent(
@@ -120,7 +169,9 @@ class DataStore extends EventTarget {
   }
 
   addItem(record: DataRecord): void {
-    record.id = v4WithTimestamp();
+    if (record.type !== 'active-run' && record.type !== 'preferences') {
+      record.id = v4WithTimestamp();
+    }
     this.#items.unshift(record);
     this.#reindex();
     this.#emitChangeEvent('add', record);
@@ -141,6 +192,82 @@ class DataStore extends EventTarget {
       this.#reindex();
       this.#emitChangeEvent('delete', [id]);
     }
+  }
+
+  getActiveRun(): ActiveRunRecord | undefined {
+    const record = this.#itemsById.get(ACTIVE_RUN_ID);
+    return record?.type === 'active-run' ? record : undefined;
+  }
+
+  saveActiveRun(run: Omit<ActiveRunRecord, 'id' | 'type' | 'updatedAt'>): ActiveRunRecord {
+    const record: ActiveRunRecord = {
+      ...run,
+      id: ACTIVE_RUN_ID,
+      type: 'active-run',
+      updatedAt: Date.now(),
+    };
+    if (this.#itemsById.has(ACTIVE_RUN_ID)) {
+      this.updateItem(record);
+    } else {
+      this.addItem(record);
+    }
+    return record;
+  }
+
+  clearActiveRun(): void {
+    this.deleteItem(ACTIVE_RUN_ID);
+  }
+
+  getHighScores(limit = 10): HighScoreRecord[] {
+    return this.#items
+      .filter((r): r is HighScoreRecord => r.type === 'high-score')
+      .sort((a, b) => b.score - a.score || b.completedAt - a.completedAt)
+      .slice(0, limit);
+  }
+
+  recordHighScore(entry: Omit<HighScoreRecord, 'id' | 'type' | 'completedAt'>): HighScoreRecord {
+    const record: HighScoreRecord = {
+      ...entry,
+      id: '',
+      type: 'high-score',
+      completedAt: Date.now(),
+    };
+    this.addItem(record);
+    return record;
+  }
+
+  getPreferences(): PreferencesRecord {
+    const record = this.#itemsById.get(PREFERENCES_ID);
+    if (record?.type === 'preferences') {
+      return record;
+    }
+    return {
+      id: PREFERENCES_ID,
+      type: 'preferences',
+      welcomeSeen: false,
+      updatedAt: 0,
+    };
+  }
+
+  hasSeenWelcome(): boolean {
+    return this.getPreferences().welcomeSeen;
+  }
+
+  markWelcomeSeen(): PreferencesRecord {
+    const existing = this.getPreferences();
+    const record: PreferencesRecord = {
+      ...existing,
+      id: PREFERENCES_ID,
+      type: 'preferences',
+      welcomeSeen: true,
+      updatedAt: Date.now(),
+    };
+    if (this.#itemsById.has(PREFERENCES_ID)) {
+      this.updateItem(record);
+    } else {
+      this.addItem(record);
+    }
+    return record;
   }
 }
 

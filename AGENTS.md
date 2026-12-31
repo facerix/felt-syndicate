@@ -1,10 +1,33 @@
 # AGENTS.md
 
-Agent-specific guidance. See [README.md](README.md) for project overview, architecture, and coding standards.
+Agent-specific guidance for **Felt Syndicate**. See [README.md](README.md) for project overview, architecture, and coding standards.
+
+## Felt Syndicate Domain & Visual Rules
+
+**Felt Syndicate** is a neo-noir match-3 × poker hand-builder roguelike PWA.
+
+- **Curated 28-Card Deck:** Ranks `8` through `A` across 4 suits (`7 × 4 = 28`) to keep hand density high so Straights, Flushes, Full Houses, and Four-of-a-Kinds occur frequently.
+- **Four-Color High-Contrast Suit Palette:**
+  - Spades (`♠`): `#e2e8f0`
+  - Hearts (`♥`): `#fb7185`
+  - Diamonds (`♦`): `#fbbf24`
+  - Clubs (`♣`): `#34d399`
+- **Visual Aesthetic:** Dark emerald felt (`#071311`), deep panel green (`#0c1f1c`), brass/gold highlights (`#fbbf24`), and self-hosted neo-noir typography (`Chakra Petch`, `Inter`, `JetBrains Mono` in `fonts/`).
+- **Terminology:**
+  - Progression: **Tables / Tiers** (*The Back Room*, *The Velvet Parlor*, *The High-Roller Vault*)
+  - Tactical Discards/Mulligans: **Sleights**
+  - Banked 4+ Match Bonus Mult: **Heat** (`+2×` per extra tile above 3)
+  - Unordered Suited Straight: **Stacked Run**
+- **Dual Match-3+ Detection Rules:**
+  1. **Same Rank:** 3+ contiguous horizontal/vertical cards of the same rank send **1 representative card** to the 5-card Hand Tray.
+  2. **Stacked Run (Unordered Suited Straight):** 3+ contiguous cards of the **same suit** with distinct ranks forming a consecutive sequence in **any order** (`maxRank - minRank === length - 1`, scanned longest-first). Sends **all matched straight cards** (sorted by rank) into the Hand Tray.
+- **Hand Scoring:** Auto-scores when 5 cards fill the tray: `Score = (Hand Base Chips + Sum of Card Values) × (Hand Mult + Banked Heat)`. Cascades award `+150` instant Chips per cascade step beyond the first.
+- **Testing Rule:** Whenever modifying `findAllMatches` or `evaluatePokerHand`, write or update unit tests covering unordered suited straights, overlapping L/T matches, and all 10 poker hand tiers.
+- **Persistence:** Store in-progress run state and high scores via `DataStore` (`felt-syndicate-records` key in `localStorage`).
 
 ## TypeScript
 
-The project is TypeScript, compiled with `tsc` (no bundler) to `dist/`. `live-server` serves `dist/` as the web root in dev. Key conventions:
+The project is TypeScript, compiled with `tsc` (no bundler) to `dist/`. `live-server` serves `dist/` as the web root on port `8888` in dev (`https://felt-syndicate.facerix.com/` in prod). Key conventions:
 
 - `moduleResolution: "bundler"`, `strict: true`, `verbatimModuleSyntax: true`
 - **Import specifiers use `.js`**, not `.ts` — they refer to the compiled output the browser loads (e.g. `import { h } from '/src/domUtils.js'`). The TS compiler resolves the `.ts` source. The one exception: files under `tests/` import `.ts` directly so `node --test` can run them without a build step.
@@ -127,7 +150,7 @@ UpdateNotification (dispatched by component)
 
 Run `pnpm test` (typecheck + `node --test`). Tests live in `tests/`, import source with relative paths and the `.ts` extension, and run directly under Node 24's built-in type stripping (no compile step).
 
-For manual UI testing: use @Browser at `http://localhost:8080` (assume `pnpm dev` is already running). Verify UI, interactions, console, service worker.
+For manual UI testing: use @Browser at `http://localhost:8888` (assume `pnpm dev` is already running). Verify UI, interactions, console, service worker.
 
 ## Checklist
 

@@ -31,6 +31,8 @@ const CSS = `
   --confirmation-focus: rgba(74, 74, 74, 0.4);
   --confirmation-bg: #ffffff;
   --confirmation-header-bg: #f5f5f5;
+  --confirmation-text: #303030;
+  --confirmation-ok-color: white;
 
   dialog[open] {
     display: flex;
@@ -102,7 +104,7 @@ const CSS = `
 
     #message {
       margin: 0;
-      color: #303030;
+      color: var(--confirmation-text);
       font-size: 1em;
       line-height: 1.5;
     }
@@ -147,7 +149,7 @@ const CSS = `
 
     #btnOk {
       background-color: var(--confirmation-primary);
-      color: white;
+      color: var(--confirmation-ok-color);
       border: none;
     }
 

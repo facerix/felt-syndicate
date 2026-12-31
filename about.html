@@ -2,15 +2,21 @@
 
 <html lang="en" xml:lang="en" xmlns="http://www.w3.org/1999/xhtml">
   <head>
-    <title>About - App Name</title>
+    <title>About - Felt Syndicate</title>
     <meta charset="utf-8" />
-    <meta name="description" content="About this app" />
+    <meta
+      name="description"
+      content="About Felt Syndicate — a neo-noir match-3 poker hand-builder roguelike PWA."
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#ffffff" />
-    <link rel="canonical" href="https://example.facerix.com/" />
-    <meta property="og:title" content="App Name" />
-    <meta property="og:description" content="About this app" />
-    <meta property="og:url" content="https://example.facerix.com/" />
+    <meta name="theme-color" content="#071311" />
+    <link rel="canonical" href="https://felt-syndicate.facerix.com/about.html" />
+    <meta property="og:title" content="About Felt Syndicate" />
+    <meta
+      property="og:description"
+      content="About Felt Syndicate — a neo-noir match-3 poker hand-builder roguelike PWA."
+    />
+    <meta property="og:url" content="https://felt-syndicate.facerix.com/about.html" />
     <meta property="og:type" content="website" />
 
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
@@ -41,13 +47,13 @@
 
       details {
         margin: 2em auto 0;
-        width: 600px;
+        width: min(600px, 100%);
         padding: 1em;
-        border: 1px solid #ccc;
-        border-radius: 5px;
-        background-color: #303030;
-        color: #f0f0f0;
-        box-shadow: 0 0 10px 0 rgba(0, 0, 0, 0.1);
+        border: 1px solid var(--felt-border);
+        border-radius: 12px;
+        background-color: var(--felt-panel);
+        color: var(--text-primary);
+        box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
         font-size: 0.875rem;
         line-height: 1.5;
 
@@ -57,8 +63,9 @@
           display: block;
           margin-bottom: 0.5em;
           padding: 0.5em;
-          border-bottom: 1px dashed #ccc;
+          border-bottom: 1px dashed var(--felt-border);
           text-align: center;
+          color: var(--accent-color);
         }
 
         p {
@@ -74,11 +81,12 @@
         button {
           margin-left: 1em;
           cursor: pointer;
-          background-color: #f0f0f0;
-          color: #303030;
+          background-color: var(--accent-color);
+          color: #071311;
           border: none;
           padding: 0.5em 1em;
-          border-radius: 5px;
+          border-radius: 8px;
+          font-weight: 700;
           font-size: 0.875rem;
           line-height: 1.5;
         }
@@ -111,18 +119,34 @@
   </head>
 
   <body class="fill-height">
-    <header>
+    <header id="main-head">
       <a href="/">
-        <img src="/favicon.svg" alt="App logo" />
+        <img id="logo" src="/favicon.svg" alt="Felt Syndicate logo" />
       </a>
-      <h1>About App Name</h1>
+      <h1>About Felt Syndicate</h1>
     </header>
     <main>
       <p>
-        This app was built using standard web technologies by
-        <a href="https://www.facerix.com/about">Rylee Corradini</a>. It's a Progressive Web App,
-        meaning you can install it directly to your tablet/phone screen/desktop like a regular app,
-        and it will behave more or less the same as one, and save its data in your device storage.
+        <strong>Felt Syndicate</strong> is a neo-noir match-3 poker hand-builder roguelike. As a
+        Progressive Web App, you can install it directly to your phone, tablet, or desktop like a
+        native app, play completely offline, and keep your runs and high scores saved locally on
+        your device.
+      </p>
+
+      <h3>Credits</h3>
+
+      <p>
+        <strong>Felt Syndicate</strong> was conceived and built using standard web technologies by
+        <a href="https://www.facerix.com/about">Rylee Corradini</a>, with the help of a small army
+        of large-language coding models.
+      </p>
+
+      <p>
+        <strong>Typography:</strong> Self-hosted fonts include
+        <a href="https://fonts.google.com/specimen/Chakra+Petch">Chakra Petch</a> (Cadson Demak),
+        <a href="https://rsms.me/inter/">Inter</a> (Rasmus Andersson), and
+        <a href="https://www.jetbrains.com/lp/mono/">JetBrains Mono</a> (JetBrains), each licensed
+        under the <a href="/fonts/OFL.txt">SIL Open Font License 1.1</a>.
       </p>
 
       <details>

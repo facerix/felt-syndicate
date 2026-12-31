@@ -2,15 +2,21 @@
 
 <html lang="en" xml:lang="en" xmlns="http://www.w3.org/1999/xhtml">
   <head>
-    <title>App Name</title>
+    <title>Felt Syndicate</title>
     <meta charset="utf-8" />
-    <meta name="description" content="A simple web app" />
+    <meta
+      name="description"
+      content="Neo-noir match-3 poker hand-builder roguelike — match ranks and stacked runs to forge 5-card poker hands."
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#ffffff" />
-    <link rel="canonical" href="https://example.facerix.com/" />
-    <meta property="og:title" content="App Name" />
-    <meta property="og:description" content="A simple web app" />
-    <meta property="og:url" content="https://example.facerix.com/" />
+    <meta name="theme-color" content="#071311" />
+    <link rel="canonical" href="https://felt-syndicate.facerix.com/" />
+    <meta property="og:title" content="Felt Syndicate" />
+    <meta
+      property="og:description"
+      content="Neo-noir match-3 poker hand-builder roguelike — match ranks and stacked runs to forge 5-card poker hands."
+    />
+    <meta property="og:url" content="https://felt-syndicate.facerix.com/" />
     <meta property="og:type" content="website" />
     <meta http-equiv="Content-Language" content="en" />
 
@@ -23,18 +29,197 @@
     <link rel="modulepreload" href="/index.js" />
   </head>
 
-  <body class="u-fill-height">
-    <header>
-      <img src="/favicon.svg" alt="App logo" />
-      <h1>App Name</h1>
-    </header>
-    <main class="u-center">
-      <h3>Welcome to your new app</h3>
-    </main>
+  <body class="game-page">
+    <div class="game-shell">
+      <!-- Brand & Controls Bar -->
+      <header class="brand-bar">
+        <div class="brand-identity">
+          <img src="/favicon.svg" alt="" class="brand-logo" width="38" height="38" />
+          <div class="brand-copy">
+            <h1 class="brand-title">FELT <span class="brand-accent">SYNDICATE</span></h1>
+            <p id="hud-tier-name" class="brand-subtitle">The Back Room</p>
+          </div>
+        </div>
 
-    <footer id="main-foot">A&nbsp;<a href="/about.html">Facerix</a>&nbsp;creation</footer>
+        <div class="brand-actions">
+          <button
+            id="btn-payouts"
+            type="button"
+            class="header-btn header-btn-pill"
+            title="Syndicate Ledger — Hand Payouts & High Scores"
+            aria-label="Open Syndicate Ledger (Hand Payouts and High Scores)"
+          >
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6" />
+              <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
+              <path d="M4 22h16" />
+              <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22" />
+              <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22" />
+              <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" />
+            </svg>
+            <span class="btn-label">Ledger</span>
+          </button>
 
+          <button
+            id="btn-sound"
+            type="button"
+            class="header-btn"
+            title="Toggle Sound"
+            aria-label="Toggle Sound"
+            aria-pressed="false"
+          >
+            <svg
+              class="icon-sound-on"
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+            </svg>
+            <svg
+              class="icon-sound-off"
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <line x1="22" y1="9" x2="16" y2="15" />
+              <line x1="16" y1="9" x2="22" y2="15" />
+            </svg>
+          </button>
+
+          <button
+            id="btn-restart"
+            type="button"
+            class="header-btn"
+            title="Start New Run"
+            aria-label="Start New Run"
+          >
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+              <path d="M3 3v5h5" />
+            </svg>
+            <span class="btn-label desktop-only">New Run</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Table / Chips / Swaps / Sleights HUD -->
+      <section class="hud-card" aria-label="Table Status">
+        <div class="hud-progress-col">
+          <div class="hud-top-row">
+            <span id="hud-table-badge" class="table-badge">TABLE 1 • TIER 1</span>
+            <span class="target-label">
+              Goal: <strong id="hud-target" class="mono-num">1,200</strong>
+            </span>
+          </div>
+
+          <div class="hud-score-row">
+            <span class="chips-label">Chips</span>
+            <span id="hud-score" class="score-value mono-num">0</span>
+          </div>
+
+          <div
+            class="progress-track"
+            role="progressbar"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="0"
+          >
+            <div id="hud-progress-bar" class="progress-fill"></div>
+          </div>
+        </div>
+
+        <div class="hud-counters-col">
+          <div class="swaps-box">
+            <div class="swaps-label">Swaps</div>
+            <div id="hud-moves" class="swaps-value mono-num">15</div>
+          </div>
+          <div
+            class="sleights-row"
+            title="Spend 1 Sleight to discard a card from your Hand Tray or clear the tray"
+          >
+            <span class="sleights-label">Sleights</span>
+            <span id="hud-sleights" class="sleights-value mono-num">2</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5-Card Poker Hand Tray -->
+      <hand-tray class="tray-area"></hand-tray>
+
+      <!-- Main 7x7 Match-3 Board -->
+      <main class="board-stage">
+        <card-board></card-board>
+      </main>
+
+      <!-- Tactical Actions & Quick Rules -->
+      <section class="controls-bar" aria-label="Board Actions">
+        <div class="rules-hint">
+          <span class="rules-accent">MATCH 3+:</span>
+          Same <strong>Rank</strong> (Q-Q-Q) or
+          <strong class="rules-cyan">Stacked Run</strong> (9♠-J♠-10♠).
+        </div>
+        <div class="action-btns">
+          <button id="btn-hint" type="button" class="action-btn btn-hint">Hint</button>
+          <button
+            id="btn-shuffle"
+            type="button"
+            class="action-btn btn-shuffle"
+            title="Reshuffle Board (Costs 1 Swap)"
+          >
+            Shuffle (-1 Swap)
+          </button>
+        </div>
+      </section>
+
+      <footer class="game-footer">
+        <span id="hud-run-total" class="run-total mono-num">Run: 0</span>
+        <span aria-hidden="true">•</span>
+        <span>A&nbsp;<a href="/about.html">Facerix</a>&nbsp;creation</span>
+      </footer>
+    </div>
+
+    <welcome-modal></welcome-modal>
+    <payouts-modal></payouts-modal>
+    <table-result-modal></table-result-modal>
+    <confirmation-modal></confirmation-modal>
     <update-notification></update-notification>
+
+    <script src="/index.js" type="module"></script>
   </body>
-  <script src="/index.js" type="module"></script>
 </html>
